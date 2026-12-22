@@ -1,0 +1,324 @@
+import type { EnemyDef, EnemyType, TowerDef, TowerType } from './types';
+
+// ---- board geometry --------------------------------------------------------
+
+export const GAME_W = 1280;
+export const GAME_H = 720;
+
+export const TILE = 56;
+export const COLS = 16;
+export const ROWS = 12;
+export const BOARD_X = 16;
+export const BOARD_Y = 24;
+
+/** x coordinate where the right-hand HUD panel begins (Game ignores clicks past it) */
+export const PANEL_X = 916;
+
+export const MAX_LIVES = 20;
+export const START_GOLD = 120;
+export const SELL_RATIO = 0.7;
+/** seconds between waves (auto-start countdown) */
+export const INTERMISSION = 10;
+
+/** Enemy path as grid coordinates; first/last points are off-board. */
+export const WAYPOINT_TILES: ReadonlyArray<readonly [number, number]> = [
+  [-1, 2],
+  [12, 2],
+  [12, 5],
+  [3, 5],
+  [3, 9],
+  [16, 9],
+];
+
+export function tileCenter(c: number, r: number): { x: number; y: number } {
+  return { x: BOARD_X + c * TILE + TILE / 2, y: BOARD_Y + r * TILE + TILE / 2 };
+}
+
+/** Pixel waypoints along the enemy path. */
+export function pathPoints(): Array<{ x: number; y: number }> {
+  return WAYPOINT_TILES.map(([c, r]) => tileCenter(c, r));
+}
+
+/** Set of "c,r" keys covered by the path (towers may not be placed there). */
+export function computePathTiles(): Set<string> {
+  const tiles = new Set<string>();
+  const wp = WAYPOINT_TILES;
+  for (let i = 0; i < wp.length - 1; i++) {
+    const [c0, r0] = wp[i];
+    const [c1, r1] = wp[i + 1];
+    const dc = Math.sign(c1 - c0);
+    const dr = Math.sign(r1 - r0);
+    let c = c0;
+    let r = r0;
+    // walk the segment, marking in-bounds tiles
+    for (;;) {
+      if (c >= 0 && c < COLS && r >= 0 && r < ROWS) tiles.add(`${c},${r}`);
+      if (c === c1 && r === r1) break;
+      c += dc;
+      r += dr;
+    }
+  }
+  return tiles;
+}
+
+// ---- towers ----------------------------------------------------------------
+
+export const TOWERS: Record<TowerType, TowerDef> = {
+  arrow: {
+    key: 'arrow',
+    name: 'Archer',
+    desc: 'Fast single-target shots. Cheap and reliable.',
+    color: 0x8d6e63,
+    canHitFlying: true,
+    projectileSpeed: 480,
+    levels: [
+      { damage: 12, range: 135, rate: 0.7, cost: 50 },
+      { damage: 20, range: 150, rate: 0.6, cost: 45 },
+      { damage: 34, range: 168, rate: 0.5, cost: 80 },
+    ],
+  },
+  cannon: {
+    key: 'cannon',
+    name: 'Cannon',
+    desc: 'Splash damage in a radius. Cannot hit flying enemies.',
+    color: 0x546e7a,
+    canHitFlying: false,
+    projectileSpeed: 320,
+    levels: [
+      { damage: 26, range: 120, rate: 1.6, splash: 60, cost: 90 },
+      { damage: 44, range: 132, rate: 1.45, splash: 68, cost: 80 },
+      { damage: 72, range: 146, rate: 1.3, splash: 78, cost: 140 },
+    ],
+  },
+  frost: {
+    key: 'frost',
+    name: 'Frost',
+    desc: 'Chills enemies, slowing their movement.',
+    color: 0x4fc3f7,
+    canHitFlying: true,
+    projectileSpeed: 400,
+    levels: [
+      { damage: 5, range: 110, rate: 1.0, slow: 0.45, slowDur: 1.6, cost: 70 },
+      { damage: 8, range: 125, rate: 0.9, slow: 0.55, slowDur: 2.0, cost: 60 },
+      { damage: 12, range: 140, rate: 0.8, slow: 0.65, slowDur: 2.4, cost: 100 },
+    ],
+  },
+  sniper: {
+    key: 'sniper',
+    name: 'Sniper',
+    desc: 'Extreme range, devastating single shots.',
+    color: 0x78909c,
+    canHitFlying: true,
+    projectileSpeed: 0, // hitscan
+    levels: [
+      { damage: 75, range: 300, rate: 2.4, cost: 120 },
+      { damage: 130, range: 340, rate: 2.2, cost: 100 },
+      { damage: 220, range: 390, rate: 2.0, cost: 170 },
+    ],
+  },
+};
+
+export const TOWER_ORDER: TowerType[] = ['arrow', 'cannon', 'frost', 'sniper'];
+
+export function towerStats(type: TowerType, level: number) {
+  return TOWERS[type].levels[level - 1];
+}
+
+// ---- enemies ---------------------------------------------------------------
+
+export const ENEMIES: Record<EnemyType, EnemyDef> = {
+  normal: {
+    key: 'normal',
+    name: 'Grunt',
+    hp: 60,
+    speed: 62,
+    gold: 6,
+    livesCost: 1,
+    armor: 0,
+    scale: 1,
+    texture: 'enemy-normal',
+    radius: 14,
+    color: 0x66bb6a,
+  },
+  fast: {
+    key: 'fast',
+    name: 'Sprite',
+    hp: 38,
+    speed: 115,
+    gold: 7,
+    livesCost: 1,
+    armor: 0,
+    scale: 0.95,
+    texture: 'enemy-fast',
+    radius: 12,
+    color: 0xffd54f,
+  },
+  tank: {
+    key: 'tank',
+    name: 'Juggernaut',
+    hp: 240,
+    speed: 40,
+    gold: 16,
+    livesCost: 2,
+    armor: 3,
+    scale: 1.05,
+    texture: 'enemy-tank',
+    radius: 16,
+    color: 0x90a4ae,
+  },
+  flying: {
+    key: 'flying',
+    name: 'Shrieker',
+    hp: 78,
+    speed: 85,
+    gold: 10,
+    livesCost: 1,
+    armor: 0,
+    flying: true,
+    scale: 1,
+    texture: 'enemy-flying',
+    radius: 14,
+    color: 0xba68c8,
+  },
+  boss: {
+    key: 'boss',
+    name: 'Warlord',
+    hp: 1750,
+    speed: 33,
+    gold: 120,
+    livesCost: 5,
+    armor: 4,
+    scale: 1,
+    texture: 'enemy-boss',
+    radius: 26,
+    color: 0xe53935,
+  },
+};
+
+/** Enemy hp multiplier for a given wave number (1-based). */
+export function hpScale(wave: number): number {
+  return 1 + (wave - 1) * 0.16 + Math.max(0, wave - 10) * 0.12;
+}
+
+/** Gold bonus for clearing a wave. */
+export function waveBonus(wave: number): number {
+  return 20 + wave * 2;
+}
+
+// ---- waves -----------------------------------------------------------------
+
+export interface WaveEntry {
+  type: EnemyType;
+  count: number;
+  /** seconds between spawns of this entry */
+  gap: number;
+  /** seconds before this entry starts spawning */
+  delay?: number;
+}
+
+export const WAVES: WaveEntry[][] = [
+  [{ type: 'normal', count: 8, gap: 1.0 }],
+  [{ type: 'normal', count: 12, gap: 0.85 }],
+  [
+    { type: 'normal', count: 10, gap: 0.8 },
+    { type: 'fast', count: 6, gap: 0.6, delay: 6 },
+  ],
+  [
+    { type: 'fast', count: 14, gap: 0.5 },
+    { type: 'normal', count: 6, gap: 1.0, delay: 2 },
+  ],
+  [
+    { type: 'tank', count: 3, gap: 2.2 },
+    { type: 'normal', count: 10, gap: 0.8, delay: 1 },
+  ],
+  [
+    { type: 'normal', count: 14, gap: 0.7 },
+    { type: 'fast', count: 8, gap: 0.5, delay: 5 },
+  ],
+  [
+    { type: 'flying', count: 8, gap: 1.1 },
+    { type: 'normal', count: 8, gap: 0.9, delay: 3 },
+  ],
+  [
+    { type: 'tank', count: 5, gap: 1.8 },
+    { type: 'fast', count: 12, gap: 0.45, delay: 4 },
+  ],
+  [
+    { type: 'flying', count: 10, gap: 0.9 },
+    { type: 'tank', count: 4, gap: 2.0, delay: 2 },
+  ],
+  [
+    // boss wave
+    { type: 'boss', count: 1, gap: 1 },
+    { type: 'normal', count: 12, gap: 0.7, delay: 4 },
+    { type: 'fast', count: 8, gap: 0.5, delay: 14 },
+  ],
+  [
+    { type: 'fast', count: 18, gap: 0.4 },
+    { type: 'normal', count: 10, gap: 0.8, delay: 3 },
+  ],
+  [
+    { type: 'tank', count: 6, gap: 1.6 },
+    { type: 'flying', count: 8, gap: 0.9, delay: 4 },
+  ],
+  [
+    { type: 'normal', count: 20, gap: 0.5 },
+    { type: 'fast', count: 12, gap: 0.4, delay: 6 },
+  ],
+  [
+    { type: 'tank', count: 7, gap: 1.5 },
+    { type: 'flying', count: 10, gap: 0.8, delay: 3 },
+    { type: 'fast', count: 10, gap: 0.45, delay: 8 },
+  ],
+  [
+    // boss wave
+    { type: 'boss', count: 1, gap: 1 },
+    { type: 'tank', count: 4, gap: 2.0, delay: 5 },
+    { type: 'fast', count: 14, gap: 0.4, delay: 8 },
+  ],
+  [
+    { type: 'flying', count: 16, gap: 0.6 },
+    { type: 'tank', count: 5, gap: 1.8, delay: 4 },
+  ],
+  [
+    { type: 'fast', count: 24, gap: 0.3 },
+    { type: 'normal', count: 14, gap: 0.6, delay: 4 },
+  ],
+  [
+    { type: 'tank', count: 9, gap: 1.3 },
+    { type: 'flying', count: 12, gap: 0.7, delay: 5 },
+  ],
+  [
+    { type: 'normal', count: 24, gap: 0.4 },
+    { type: 'fast', count: 18, gap: 0.3, delay: 5 },
+    { type: 'tank', count: 5, gap: 1.6, delay: 8 },
+  ],
+  [
+    // final boss wave
+    { type: 'boss', count: 2, gap: 7 },
+    { type: 'tank', count: 6, gap: 1.6, delay: 2 },
+    { type: 'flying', count: 10, gap: 0.8, delay: 6 },
+    { type: 'fast', count: 16, gap: 0.35, delay: 12 },
+  ],
+];
+
+export const TOTAL_WAVES = WAVES.length;
+
+export interface SpawnItem {
+  t: number;
+  type: EnemyType;
+}
+
+/** Build the timed spawn queue for a wave (1-based wave number). */
+export function buildWaveQueue(wave: number): SpawnItem[] {
+  const entries = WAVES[wave - 1];
+  const queue: SpawnItem[] = [];
+  for (const e of entries) {
+    const delay = e.delay ?? 0;
+    for (let i = 0; i < e.count; i++) {
+      queue.push({ t: delay + i * e.gap, type: e.type });
+    }
+  }
+  queue.sort((a, b) => a.t - b.t);
+  return queue;
+}

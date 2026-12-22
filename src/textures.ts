@@ -1,0 +1,285 @@
+import Phaser from 'phaser';
+
+/**
+ * Generates every texture the game uses at boot with Phaser Graphics,
+ * so the game ships with zero binary assets.
+ */
+export function buildTextures(scene: Phaser.Scene): void {
+  const g = scene.make.graphics();
+  const tex = (key: string, w: number, h: number, draw: () => void): void => {
+    g.clear();
+    draw();
+    g.generateTexture(key, w, h);
+  };
+
+  // ---- particles / fx ------------------------------------------------------
+
+  tex('spark', 10, 10, () => {
+    g.fillStyle(0xffffff, 1);
+    g.fillCircle(5, 5, 4);
+  });
+
+  tex('soft', 16, 16, () => {
+    g.fillStyle(0xffffff, 0.45);
+    g.fillCircle(8, 8, 7);
+    g.fillStyle(0xffffff, 0.9);
+    g.fillCircle(8, 8, 4);
+  });
+
+  tex('ring', 64, 64, () => {
+    g.lineStyle(5, 0xffffff, 1);
+    g.strokeCircle(32, 32, 27);
+  });
+
+  tex('shadow', 48, 20, () => {
+    g.fillStyle(0x000000, 0.3);
+    g.fillEllipse(24, 10, 44, 16);
+  });
+
+  tex('pip', 8, 8, () => {
+    g.fillStyle(0xffd54f, 1);
+    g.fillCircle(4, 4, 3.4);
+    g.lineStyle(1, 0x8a6d1a, 1);
+    g.strokeCircle(4, 4, 3.4);
+  });
+
+  // ---- HUD icons ------------------------------------------------------------
+
+  tex('coin', 22, 22, () => {
+    g.fillStyle(0xf4c430, 1);
+    g.fillCircle(11, 11, 9.5);
+    g.lineStyle(2, 0x9c7a1c, 1);
+    g.strokeCircle(11, 11, 9.5);
+    g.fillStyle(0xffe082, 1);
+    g.fillCircle(11, 11, 5);
+  });
+
+  tex('heart', 22, 20, () => {
+    g.fillStyle(0xef5350, 1);
+    g.fillCircle(7, 7, 6);
+    g.fillCircle(15, 7, 6);
+    g.fillTriangle(1.5, 9, 20.5, 9, 11, 19);
+  });
+
+  tex('flag', 18, 20, () => {
+    g.lineStyle(2, 0xcfd8dc, 1);
+    g.beginPath();
+    g.moveTo(4, 2);
+    g.lineTo(4, 18);
+    g.strokePath();
+    g.fillStyle(0x42a5f5, 1);
+    g.fillTriangle(5, 3, 16, 6.5, 5, 10);
+  });
+
+  // ---- enemies --------------------------------------------------------------
+
+  tex('enemy-normal', 34, 34, () => {
+    g.fillStyle(0x2e7d32, 1);
+    g.fillCircle(17, 17, 15);
+    g.fillStyle(0x66bb6a, 1);
+    g.fillCircle(17, 17, 12.5);
+    g.fillStyle(0xffffff, 1);
+    g.fillCircle(12.5, 14, 3.4);
+    g.fillCircle(21.5, 14, 3.4);
+    g.fillStyle(0x1b1b1b, 1);
+    g.fillCircle(13.5, 14.5, 1.6);
+    g.fillCircle(22.5, 14.5, 1.6);
+  });
+
+  tex('enemy-fast', 36, 26, () => {
+    g.fillStyle(0xf57f17, 1);
+    g.fillTriangle(2, 4, 12, 13, 2, 22);
+    g.fillStyle(0xf9a825, 1);
+    g.fillEllipse(19, 13, 30, 20);
+    g.fillStyle(0xffd54f, 1);
+    g.fillEllipse(19, 13, 25, 15);
+    g.fillStyle(0xffffff, 1);
+    g.fillCircle(23, 10, 3);
+    g.fillCircle(23, 16, 3);
+    g.fillStyle(0x1b1b1b, 1);
+    g.fillCircle(24, 10, 1.4);
+    g.fillCircle(24, 16, 1.4);
+  });
+
+  tex('enemy-tank', 38, 32, () => {
+    g.fillStyle(0x37474f, 1);
+    g.fillRoundedRect(2, 4, 34, 24, 6);
+    g.fillStyle(0x78909c, 1);
+    g.fillRoundedRect(5, 7, 28, 18, 4);
+    g.lineStyle(2, 0x455a64, 1);
+    g.beginPath();
+    g.moveTo(14, 7);
+    g.lineTo(14, 25);
+    g.moveTo(22, 7);
+    g.lineTo(22, 25);
+    g.strokePath();
+    g.fillStyle(0xff7043, 1);
+    g.fillRect(26, 12, 6, 8);
+    g.fillStyle(0x263238, 1);
+    g.fillCircle(8, 10, 1.6);
+    g.fillCircle(8, 22, 1.6);
+    g.fillCircle(31, 10, 1.6);
+    g.fillCircle(31, 22, 1.6);
+  });
+
+  tex('enemy-flying', 40, 30, () => {
+    // wings
+    g.fillStyle(0x7b1fa2, 0.95);
+    g.fillTriangle(2, 2, 18, 13, 12, 27);
+    g.fillTriangle(38, 2, 22, 13, 28, 27);
+    // body
+    g.fillStyle(0x9c27b0, 1);
+    g.fillEllipse(20, 15, 22, 17);
+    g.fillStyle(0xba68c8, 1);
+    g.fillEllipse(20, 15, 17, 12);
+    // eyes
+    g.fillStyle(0xffffff, 1);
+    g.fillCircle(17, 13, 3);
+    g.fillCircle(24, 13, 3);
+    g.fillStyle(0x1b1b1b, 1);
+    g.fillCircle(18, 13.5, 1.5);
+    g.fillCircle(25, 13.5, 1.5);
+  });
+
+  tex('enemy-boss', 72, 72, () => {
+    // spikes
+    g.fillStyle(0x7f0000, 1);
+    for (let i = 0; i < 10; i++) {
+      const a = (i / 10) * Math.PI * 2;
+      const x1 = 36 + Math.cos(a - 0.18) * 24;
+      const y1 = 36 + Math.sin(a - 0.18) * 24;
+      const x2 = 36 + Math.cos(a + 0.18) * 24;
+      const y2 = 36 + Math.sin(a + 0.18) * 24;
+      const x3 = 36 + Math.cos(a) * 35;
+      const y3 = 36 + Math.sin(a) * 35;
+      g.fillTriangle(x1, y1, x2, y2, x3, y3);
+    }
+    g.fillStyle(0xb71c1c, 1);
+    g.fillCircle(36, 36, 27);
+    g.fillStyle(0xe53935, 1);
+    g.fillCircle(36, 36, 22);
+    // angry eyes
+    g.fillStyle(0xffcdd2, 1);
+    g.fillCircle(28, 32, 5);
+    g.fillCircle(44, 32, 5);
+    g.fillStyle(0x1b1b1b, 1);
+    g.fillCircle(29.5, 33, 2.2);
+    g.fillCircle(45.5, 33, 2.2);
+    g.fillStyle(0x7f0000, 1);
+    g.fillTriangle(22, 24, 33, 28, 22, 29);
+    g.fillTriangle(50, 24, 39, 28, 50, 29);
+    // mouth
+    g.fillStyle(0x7f0000, 1);
+    g.fillRoundedRect(28, 44, 16, 5, 2);
+  });
+
+  // ---- towers ---------------------------------------------------------------
+
+  tex('tower-base', 50, 50, () => {
+    g.fillStyle(0x455a64, 1);
+    g.fillRoundedRect(1, 1, 48, 48, 10);
+    g.fillStyle(0x78909c, 1);
+    g.fillRoundedRect(4, 4, 42, 42, 8);
+    g.fillStyle(0x90a4ae, 1);
+    g.fillCircle(25, 25, 16);
+    g.lineStyle(2, 0x546e7a, 1);
+    g.strokeCircle(25, 25, 16);
+  });
+
+  tex('turret-arrow', 40, 40, () => {
+    g.fillStyle(0x5d4037, 1);
+    g.fillCircle(20, 20, 12);
+    g.fillStyle(0x8d6e63, 1);
+    g.fillCircle(20, 20, 9);
+    // bow limb facing right
+    g.lineStyle(3, 0x4e342e, 1);
+    g.beginPath();
+    g.arc(18, 20, 13, -Math.PI * 0.42, Math.PI * 0.42);
+    g.strokePath();
+    // bowstring
+    g.lineStyle(1.5, 0xd7ccc8, 1);
+    g.beginPath();
+    g.moveTo(27, 12.5);
+    g.lineTo(27, 27.5);
+    g.strokePath();
+    // arrow
+    g.lineStyle(2.5, 0x3e2723, 1);
+    g.beginPath();
+    g.moveTo(14, 20);
+    g.lineTo(30, 20);
+    g.strokePath();
+    g.fillStyle(0x3e2723, 1);
+    g.fillTriangle(30, 16.5, 30, 23.5, 36, 20);
+  });
+
+  tex('turret-cannon', 44, 44, () => {
+    g.fillStyle(0x37474f, 1);
+    g.fillCircle(20, 22, 13);
+    g.fillStyle(0x546e7a, 1);
+    g.fillCircle(20, 22, 10);
+    // barrel facing right
+    g.fillStyle(0x263238, 1);
+    g.fillRect(20, 17, 20, 10);
+    g.fillStyle(0x37474f, 1);
+    g.fillRect(36, 15.5, 5, 13);
+    g.fillStyle(0x263238, 1);
+    g.fillCircle(20, 22, 5);
+  });
+
+  tex('turret-frost', 40, 40, () => {
+    // crystal diamond
+    g.fillStyle(0x0288d1, 1);
+    g.fillTriangle(20, 3, 35, 20, 20, 37);
+    g.fillTriangle(20, 3, 5, 20, 20, 37);
+    g.fillStyle(0x4fc3f7, 1);
+    g.fillTriangle(20, 8, 30, 20, 20, 32);
+    g.fillTriangle(20, 8, 10, 20, 20, 32);
+    g.fillStyle(0xb3e5fc, 1);
+    g.fillTriangle(20, 13, 25, 20, 20, 27);
+    g.fillTriangle(20, 13, 15, 20, 20, 27);
+    g.fillStyle(0xffffff, 1);
+    g.fillCircle(20, 20, 3.4);
+  });
+
+  tex('turret-sniper', 48, 40, () => {
+    g.fillStyle(0x455a64, 1);
+    g.fillCircle(16, 20, 11);
+    g.fillStyle(0x78909c, 1);
+    g.fillCircle(16, 20, 8);
+    // long barrel facing right
+    g.fillStyle(0x37474f, 1);
+    g.fillRect(16, 17.5, 28, 5);
+    g.fillStyle(0x263238, 1);
+    g.fillRect(41, 16, 5, 8);
+    // scope
+    g.fillStyle(0x263238, 1);
+    g.fillRoundedRect(16, 8, 12, 5, 2);
+    g.fillStyle(0xef5350, 1);
+    g.fillCircle(26.5, 10.5, 1.6);
+  });
+
+  // ---- projectiles -----------------------------------------------------------
+
+  tex('proj-arrow', 14, 6, () => {
+    g.fillStyle(0x5d4037, 1);
+    g.fillRect(0, 2, 10, 2);
+    g.fillStyle(0x3e2723, 1);
+    g.fillTriangle(9, 0, 9, 6, 14, 3);
+  });
+
+  tex('proj-shell', 10, 10, () => {
+    g.fillStyle(0x263238, 1);
+    g.fillCircle(5, 5, 4.5);
+    g.fillStyle(0x546e7a, 1);
+    g.fillCircle(4, 4, 2);
+  });
+
+  tex('proj-frost', 10, 10, () => {
+    g.fillStyle(0x81d4fa, 1);
+    g.fillCircle(5, 5, 4);
+    g.fillStyle(0xe1f5fe, 1);
+    g.fillCircle(5, 5, 2);
+  });
+
+  g.destroy();
+}
