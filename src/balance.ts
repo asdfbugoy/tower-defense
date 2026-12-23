@@ -1,4 +1,4 @@
-import type { EnemyDef, EnemyType, TowerDef, TowerType } from './types';
+import type { EnemyDef, EnemyType, GameMode, TowerDef, TowerType } from './types';
 
 // ---- board geometry --------------------------------------------------------
 
@@ -133,6 +133,7 @@ export const ENEMIES: Record<EnemyType, EnemyDef> = {
     hp: 60,
     speed: 62,
     gold: 6,
+    score: 10,
     livesCost: 1,
     armor: 0,
     scale: 1,
@@ -146,6 +147,7 @@ export const ENEMIES: Record<EnemyType, EnemyDef> = {
     hp: 38,
     speed: 115,
     gold: 7,
+    score: 12,
     livesCost: 1,
     armor: 0,
     scale: 0.95,
@@ -159,6 +161,7 @@ export const ENEMIES: Record<EnemyType, EnemyDef> = {
     hp: 240,
     speed: 40,
     gold: 16,
+    score: 30,
     livesCost: 2,
     armor: 3,
     scale: 1.05,
@@ -172,6 +175,7 @@ export const ENEMIES: Record<EnemyType, EnemyDef> = {
     hp: 78,
     speed: 85,
     gold: 10,
+    score: 18,
     livesCost: 1,
     armor: 0,
     flying: true,
@@ -186,6 +190,7 @@ export const ENEMIES: Record<EnemyType, EnemyDef> = {
     hp: 1750,
     speed: 33,
     gold: 120,
+    score: 250,
     livesCost: 5,
     armor: 4,
     scale: 1,
@@ -198,6 +203,17 @@ export const ENEMIES: Record<EnemyType, EnemyDef> = {
 /** Enemy hp multiplier for a given wave number (1-based). */
 export function hpScale(wave: number): number {
   return 1 + (wave - 1) * 0.16 + Math.max(0, wave - 10) * 0.12;
+}
+
+/** Endless-only enemy speed multiplier; grows unbounded with the wave number.
+ *  Campaign waves stay at 1x so the curated balance is untouched. */
+export function speedScale(wave: number): number {
+  return 1 + Math.max(0, wave - 10) * 0.012;
+}
+
+/** Endless-only score awarded for clearing a wave. */
+export function endlessWaveScore(wave: number): number {
+  return 25 + wave * 5;
 }
 
 /** Gold bonus for clearing a wave. */
@@ -310,13 +326,46 @@ export interface SpawnItem {
 }
 
 /** Build the timed spawn queue for a wave (1-based wave number). */
-export function buildWaveQueue(wave: number): SpawnItem[] {
+export function buildWaveQueue(wave: number, mode: GameMode = 'campaign'): SpawnItem[] {
+  return mode === 'endless' ? buildEndlessWaveQueue(wave) : buildCampaignWaveQueue(wave);
+}
+
+/** Timed spawn queue for the fixed campaign table (1-based wave number). */
+export function buildCampaignWaveQueue(wave: number): SpawnItem[] {
   const entries = WAVES[wave - 1];
   const queue: SpawnItem[] = [];
   for (const e of entries) {
     const delay = e.delay ?? 0;
     for (let i = 0; i < e.count; i++) {
       queue.push({ t: delay + i * e.gap, type: e.type });
+    }
+  }
+  queue.sort((a, b) => a.t - b.t);
+  return queue;
+}
+
+/** Procedurally generated endless wave: cycles the campaign table with
+ *  unbounded count/growth scaling, and keeps boss pressure rising past the
+ *  campaign's scripted boss waves. */
+export function buildEndlessWaveQueue(wave: number): SpawnItem[] {
+  const base = WAVES[(wave - 1) % TOTAL_WAVES];
+  const over = Math.max(0, wave - TOTAL_WAVES);
+  const countScale = 1 + over * 0.07;
+  const gapScale = Math.max(0.55, 1 - over * 0.012);
+  const queue: SpawnItem[] = [];
+  for (const e of base) {
+    const count = Math.max(1, Math.round(e.count * countScale));
+    const gap = Math.max(0.22, e.gap * gapScale);
+    const delay = e.delay ?? 0;
+    for (let i = 0; i < count; i++) {
+      queue.push({ t: delay + i * gap, type: e.type });
+    }
+  }
+  // extra bosses every 5th wave past the campaign, thickening over time
+  if (wave > TOTAL_WAVES && wave % 5 === 0) {
+    const extra = 1 + Math.floor((wave - TOTAL_WAVES) / 20);
+    for (let i = 0; i < extra; i++) {
+      queue.push({ t: 2 + i * 6, type: 'boss' });
     }
   }
   queue.sort((a, b) => a.t - b.t);

@@ -42,6 +42,9 @@ export class HUDScene extends Phaser.Scene {
   private goldText!: Phaser.GameObjects.Text;
   private livesText!: Phaser.GameObjects.Text;
   private waveText!: Phaser.GameObjects.Text;
+  private scoreBox!: Phaser.GameObjects.Container;
+  private scoreText!: Phaser.GameObjects.Text;
+  private bestText!: Phaser.GameObjects.Text;
 
   private cards: CardRef[] = [];
 
@@ -71,6 +74,10 @@ export class HUDScene extends Phaser.Scene {
   }
 
   create(): void {
+    // create() can run more than once per scene instance (stop -> launch
+    // cycles); reset accumulating state so stale references to destroyed
+    // game objects from a previous run can't leak into the new one.
+    this.cards = [];
     this.buildPanel();
     this.buildCards();
     this.buildInfoArea();
@@ -98,7 +105,7 @@ export class HUDScene extends Phaser.Scene {
     bg.setInteractive(); // swallow clicks aimed at the panel
 
     this.add
-      .text(PANEL_X + PANEL_W / 2, 34, 'TOWER DEFENSE', {
+      .text(PANEL_X + PANEL_W / 2, 28, 'TOWER DEFENSE', {
         fontFamily: FONT,
         fontSize: '22px',
         fontStyle: 'bold',
@@ -106,36 +113,56 @@ export class HUDScene extends Phaser.Scene {
       })
       .setOrigin(0.5);
 
-    // stats row
-    this.add.image(INNER_X + 10, 72, 'coin');
-    this.goldText = this.add.text(INNER_X + 26, 72, `${START_GOLD}`, {
+    // stats row 1: gold + lives
+    this.add.image(INNER_X + 10, 60, 'coin');
+    this.goldText = this.add.text(INNER_X + 26, 60, `${START_GOLD}`, {
       fontFamily: FONT,
       fontSize: '19px',
       fontStyle: 'bold',
       color: '#ffe082',
     }).setOrigin(0, 0.5);
 
-    this.add.image(INNER_X + 118, 72, 'heart');
-    this.livesText = this.add.text(INNER_X + 134, 72, '20', {
+    this.add.image(INNER_X + 118, 60, 'heart');
+    this.livesText = this.add.text(INNER_X + 134, 60, '20', {
       fontFamily: FONT,
       fontSize: '19px',
       fontStyle: 'bold',
       color: '#ef9a9a',
     }).setOrigin(0, 0.5);
 
-    this.add.image(INNER_X + 226, 72, 'flag');
-    this.waveText = this.add.text(INNER_X + 240, 72, '0/20', {
+    // best endless record, right side of the first stats row (endless only)
+    this.bestText = this.add.text(INNER_X + INNER_W, 60, '', {
+      fontFamily: FONT,
+      fontSize: '12px',
+      fontStyle: 'bold',
+      color: '#7986cb',
+    }).setOrigin(1, 0.5);
+    this.bestText.setVisible(false);
+
+    // stats row 2: wave (+ score and best record in endless mode)
+    this.add.image(INNER_X + 10, 90, 'flag');
+    this.waveText = this.add.text(INNER_X + 26, 90, '0/20', {
       fontFamily: FONT,
       fontSize: '19px',
       fontStyle: 'bold',
       color: '#90caf9',
     }).setOrigin(0, 0.5);
 
+    const star = this.add.image(INNER_X + 150, 90, 'star');
+    this.scoreText = this.add.text(INNER_X + 166, 90, '0', {
+      fontFamily: FONT,
+      fontSize: '17px',
+      fontStyle: 'bold',
+      color: '#ffe082',
+    }).setOrigin(0, 0.5);
+    this.scoreBox = this.add.container(0, 0, [star, this.scoreText]);
+    this.scoreBox.setVisible(false);
+
     const divider = this.add.graphics();
     divider.lineStyle(1, 0x2c3e5d, 1);
-    divider.lineBetween(INNER_X, 96, INNER_X + INNER_W, 96);
+    divider.lineBetween(INNER_X, 108, INNER_X + INNER_W, 108);
 
-    this.add.text(INNER_X, 112, 'BUILD', {
+    this.add.text(INNER_X, 116, 'BUILD', {
       fontFamily: FONT,
       fontSize: '13px',
       fontStyle: 'bold',
@@ -150,7 +177,7 @@ export class HUDScene extends Phaser.Scene {
       const col = i % 2;
       const row = Math.floor(i / 2);
       const x = INNER_X + col * (cw + 12);
-      const y = 128 + row * (ch + 12);
+      const y = 136 + row * (ch + 12);
       const def = TOWERS[type];
 
       const bg = this.add
@@ -362,7 +389,7 @@ export class HUDScene extends Phaser.Scene {
       })
       .setOrigin(0.5);
     const again = this.makeButton(
-      GAME_W / 2 - 110,
+      GAME_W / 2 - 236,
       400,
       220,
       56,
@@ -372,8 +399,27 @@ export class HUDScene extends Phaser.Scene {
       20,
       () => this.send({ cmd: 'restart' }),
     );
+    const menu = this.makeButton(
+      GAME_W / 2 + 16,
+      400,
+      220,
+      56,
+      0x455a64,
+      0x546e7a,
+      'Mode Select',
+      20,
+      () => this.send({ cmd: 'menu' }),
+    );
     this.overlay = this.add
-      .container(0, 0, [dim, this.overlayTitle, this.overlaySub, again.rect, again.text])
+      .container(0, 0, [
+        dim,
+        this.overlayTitle,
+        this.overlaySub,
+        again.rect,
+        again.text,
+        menu.rect,
+        menu.text,
+      ])
       .setDepth(100);
     this.overlay.setVisible(false);
   }
@@ -437,7 +483,16 @@ export class HUDScene extends Phaser.Scene {
   private applyState(s: HudState): void {
     this.goldText.setText(`${s.gold}`);
     this.livesText.setText(`${s.lives}`);
-    this.waveText.setText(`${s.wave}/${s.totalWaves}`);
+    const endless = s.mode === 'endless';
+    this.waveText.setText(endless ? `${s.wave}/∞` : `${s.wave}/${s.totalWaves}`);
+    this.scoreBox.setVisible(endless);
+    this.bestText.setVisible(endless && s.best !== null);
+    if (endless) {
+      this.scoreText.setText(s.score.toLocaleString());
+      if (s.best) {
+        this.bestText.setText(`BEST  W${s.best.wave} · ${s.best.score.toLocaleString()}`);
+      }
+    }
 
     // tower cards
     for (const card of this.cards) {
@@ -517,6 +572,20 @@ export class HUDScene extends Phaser.Scene {
         this.overlaySub.setText(
           `All ${s.totalWaves} waves cleared with ${s.lives} lives to spare.`,
         );
+      } else if (s.mode === 'endless') {
+        this.overlayTitle.setText('GAME OVER');
+        this.overlayTitle.setColor('#ef5350');
+        const lines = [
+          `You held the line to wave ${s.wave} with a score of ${s.score.toLocaleString()}.`,
+        ];
+        if (s.newBest) {
+          lines.push('NEW BEST RECORD!');
+        } else if (s.best) {
+          lines.push(
+            `Best record: wave ${s.best.wave} · ${s.best.score.toLocaleString()} pts`,
+          );
+        }
+        this.overlaySub.setText(lines.join('\n'));
       } else {
         this.overlayTitle.setText('DEFEATED');
         this.overlayTitle.setColor('#ef5350');

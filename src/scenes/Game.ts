@@ -18,17 +18,21 @@ import {
   TOWERS,
   buildWaveQueue,
   computePathTiles,
+  endlessWaveScore,
   hpScale,
   pathPoints,
+  speedScale,
   towerStats,
   waveBonus,
   type SpawnItem,
 } from '../balance';
+import { loadEndlessBest, recordEndlessRun, type EndlessBest } from '../records';
 import {
   HUD_CMD_EVENT,
   HUD_NEED_STATE_EVENT,
   HUD_STATE_EVENT,
   type EnemyType,
+  type GameMode,
   type HudCommand,
   type HudState,
   type Phase,
@@ -44,6 +48,7 @@ interface Enemy {
   armor: number;
   speed: number;
   gold: number;
+  score: number;
   livesCost: number;
   flying: boolean;
   radius: number;
@@ -112,9 +117,13 @@ const DEPTH = {
 } as const;
 
 export class GameScene extends Phaser.Scene {
+  private mode: GameMode = 'campaign';
   private gold = START_GOLD;
   private lives = MAX_LIVES;
   private wave = 0;
+  private score = 0;
+  private best: EndlessBest | null = null;
+  private newBest = false;
   private phase: Phase = 'build';
   private autoCountdown: number | null = null;
   private speed = 1;
@@ -145,12 +154,19 @@ export class GameScene extends Phaser.Scene {
     super('Game');
   }
 
+  init(data: { mode?: GameMode } | undefined): void {
+    this.mode = data?.mode === 'endless' ? 'endless' : 'campaign';
+  }
+
   // ---- lifecycle -----------------------------------------------------------
 
   create(): void {
     this.gold = START_GOLD;
     this.lives = MAX_LIVES;
     this.wave = 0;
+    this.score = 0;
+    this.newBest = false;
+    this.best = this.mode === 'endless' ? loadEndlessBest() : null;
     this.phase = 'build';
     this.autoCountdown = null;
     this.speed = 1;
@@ -364,8 +380,14 @@ export class GameScene extends Phaser.Scene {
         this.toggleMute();
         break;
       case 'restart':
+        // keep the HUD scene alive across the restart; the fresh Game scene
+        // re-emits full state, and stopping/restarting it here races with
+        // Game.create's isActive check and leaves the HUD dead.
+        this.scene.start('Game', { mode: this.mode });
+        break;
+      case 'menu':
         this.scene.stop('HUD');
-        this.scene.start('Game');
+        this.scene.start('Menu');
         break;
     }
   }
@@ -556,12 +578,12 @@ export class GameScene extends Phaser.Scene {
 
   startWave(): void {
     if (this.phase !== 'build') return;
-    if (this.wave >= TOTAL_WAVES) return;
+    if (this.mode === 'campaign' && this.wave >= TOTAL_WAVES) return;
     this.wave += 1;
     this.phase = 'wave';
     this.waveTime = 0;
     this.autoCountdown = null;
-    this.spawnQueue = buildWaveQueue(this.wave);
+    this.spawnQueue = buildWaveQueue(this.wave, this.mode);
     sfx.waveStart();
     this.banner(`WAVE ${this.wave}`);
     this.emitHud();
@@ -571,6 +593,15 @@ export class GameScene extends Phaser.Scene {
     const bonus = waveBonus(this.wave);
     this.gold += bonus;
     sfx.coin();
+    if (this.mode === 'endless') {
+      // no win state: the waves simply keep coming
+      this.score += endlessWaveScore(this.wave);
+      this.banner(`WAVE CLEARED  +${bonus}g`, 0x81c784);
+      this.phase = 'build';
+      this.autoCountdown = INTERMISSION;
+      this.emitHud();
+      return;
+    }
     if (this.wave >= TOTAL_WAVES) {
       this.phase = 'won';
       sfx.win();
@@ -586,6 +617,11 @@ export class GameScene extends Phaser.Scene {
 
   private lose(): void {
     this.phase = 'lost';
+    if (this.mode === 'endless') {
+      const res = recordEndlessRun(this.wave, this.score);
+      this.best = res.best;
+      this.newBest = res.isNewBest;
+    }
     sfx.lose();
     this.banner('DEFEATED', 0xef5350);
     this.emitHud();
@@ -594,6 +630,7 @@ export class GameScene extends Phaser.Scene {
   private spawnEnemy(type: EnemyType): void {
     const def = ENEMIES[type];
     const hp = Math.round(def.hp * hpScale(this.wave));
+    const speed = this.mode === 'endless' ? def.speed * speedScale(this.wave) : def.speed;
     const start = this.points[0];
     const sprite = this.add.image(start.x, start.y, def.texture).setDepth(DEPTH.enemy);
     sprite.setScale(def.scale);
@@ -607,8 +644,9 @@ export class GameScene extends Phaser.Scene {
       hp,
       maxHp: hp,
       armor: def.armor,
-      speed: def.speed,
+      speed,
       gold: def.gold,
+      score: def.score,
       livesCost: def.livesCost,
       flying: !!def.flying,
       radius: def.radius,
@@ -718,6 +756,7 @@ export class GameScene extends Phaser.Scene {
     if (e.dead) return;
     e.dead = true;
     this.gold += e.gold;
+    if (this.mode === 'endless') this.score += e.score;
     if (source) source.kills += 1;
     sfx.death();
     sfx.coin();
@@ -935,6 +974,10 @@ export class GameScene extends Phaser.Scene {
       maxLives: MAX_LIVES,
       wave: this.wave,
       totalWaves: TOTAL_WAVES,
+      mode: this.mode,
+      score: this.score,
+      best: this.best,
+      newBest: this.newBest,
       phase: this.phase,
       countdown: this.autoCountdown === null ? null : Math.ceil(this.autoCountdown),
       speed: this.speed,

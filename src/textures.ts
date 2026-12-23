@@ -71,6 +71,19 @@ export function buildTextures(scene: Phaser.Scene): void {
     g.fillTriangle(5, 3, 16, 6.5, 5, 10);
   });
 
+  tex('star', 22, 22, () => {
+    const pts: Array<{ x: number; y: number }> = [];
+    for (let i = 0; i < 10; i++) {
+      const r = i % 2 === 0 ? 9.5 : 4.2;
+      const a = -Math.PI / 2 + (i * Math.PI) / 5;
+      pts.push({ x: 11 + Math.cos(a) * r, y: 11 + Math.sin(a) * r });
+    }
+    g.fillStyle(0xffd54f, 1);
+    g.fillPoints(pts, true);
+    g.lineStyle(1.5, 0x9c7a1c, 1);
+    g.strokePoints(pts, true);
+  });
+
   // ---- enemies --------------------------------------------------------------
 
   tex('enemy-normal', 34, 34, () => {

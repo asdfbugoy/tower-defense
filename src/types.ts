@@ -2,6 +2,10 @@ export type TowerType = 'arrow' | 'cannon' | 'frost' | 'sniper';
 export type EnemyType = 'normal' | 'fast' | 'tank' | 'flying' | 'boss';
 export type Phase = 'build' | 'wave' | 'won' | 'lost';
 
+/** Campaign = fixed 20-wave table with a win condition.
+ *  Endless = procedurally generated waves with unbounded scaling, no win state. */
+export type GameMode = 'campaign' | 'endless';
+
 /** Stats for one tower level. `rate` is seconds between shots. `cost` is the
  *  price to reach this level (level 1 costs are the base build cost). */
 export interface TowerLevelStats {
@@ -33,6 +37,8 @@ export interface EnemyDef {
   hp: number;
   speed: number;
   gold: number;
+  /** score awarded for killing this enemy (endless mode) */
+  score: number;
   /** lives lost when this enemy leaks */
   livesCost: number;
   /** flat damage reduction per hit */
@@ -68,6 +74,13 @@ export interface HudState {
   maxLives: number;
   wave: number;
   totalWaves: number;
+  mode: GameMode;
+  /** score accumulated this run (meaningful in endless mode) */
+  score: number;
+  /** persisted endless best record, if one exists */
+  best: { wave: number; score: number } | null;
+  /** true when the just-finished endless run beat the persisted best */
+  newBest: boolean;
   phase: Phase;
   /** seconds until auto-start of next wave; null = waiting for player */
   countdown: number | null;
@@ -85,7 +98,8 @@ export type HudCommand =
   | { cmd: 'startWave' }
   | { cmd: 'toggleSpeed' }
   | { cmd: 'toggleMute' }
-  | { cmd: 'restart' };
+  | { cmd: 'restart' }
+  | { cmd: 'menu' };
 
 export const HUD_STATE_EVENT = 'td:hud';
 export const HUD_CMD_EVENT = 'td:cmd';
