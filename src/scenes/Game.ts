@@ -27,6 +27,7 @@ import {
   type SpawnItem,
 } from '../balance';
 import { loadEndlessBest, recordEndlessRun, type EndlessBest } from '../records';
+import { LAYOUT_EVENT, currentLayout, setLayoutMode } from '../layout';
 import {
   HUD_CMD_EVENT,
   HUD_NEED_STATE_EVENT,
@@ -146,9 +147,11 @@ export class GameScene extends Phaser.Scene {
 
   private barGfx!: Phaser.GameObjects.Graphics;
   private overlayGfx!: Phaser.GameObjects.Graphics;
+  private backdropGfx!: Phaser.GameObjects.Graphics;
   private ghost!: Phaser.GameObjects.Image;
   private hoverC = -1;
   private hoverR = -1;
+  private tmpWorld = new Phaser.Math.Vector2();
 
   constructor() {
     super('Game');
@@ -156,6 +159,7 @@ export class GameScene extends Phaser.Scene {
 
   init(data: { mode?: GameMode } | undefined): void {
     this.mode = data?.mode === 'endless' ? 'endless' : 'campaign';
+    setLayoutMode(this.mode);
   }
 
   // ---- lifecycle -----------------------------------------------------------
@@ -182,6 +186,7 @@ export class GameScene extends Phaser.Scene {
     this.tweens.timeScale = 1;
 
     this.drawBoard();
+    this.backdropGfx = this.add.graphics().setDepth(DEPTH.deco);
 
     this.barGfx = this.add.graphics().setDepth(DEPTH.bars);
     this.overlayGfx = this.add.graphics().setDepth(DEPTH.overlay);
@@ -209,12 +214,16 @@ export class GameScene extends Phaser.Scene {
 
     this.game.events.on(HUD_CMD_EVENT, this.onCommand, this);
     this.game.events.on(HUD_NEED_STATE_EVENT, this.emitHud, this);
+    this.game.events.on(LAYOUT_EVENT, this.applyLayout, this);
 
     this.events.once(Phaser.Scenes.Events.SHUTDOWN, () => {
       this.game.events.off(HUD_CMD_EVENT, this.onCommand, this);
       this.game.events.off(HUD_NEED_STATE_EVENT, this.emitHud, this);
+      this.game.events.off(LAYOUT_EVENT, this.applyLayout, this);
       this.game.canvas.removeEventListener('contextmenu', this.onContextMenu);
     });
+
+    this.applyLayout();
 
     if (!this.scene.isActive('HUD')) this.scene.launch('HUD');
     this.emitHud();
@@ -295,14 +304,51 @@ export class GameScene extends Phaser.Scene {
     g.fillStyle(0xffffff, 1);
     g.fillTriangle(exX - 5, exit.y - 6, exX - 5, exit.y + 6, exX + 6, exit.y);
 
+  }
+
+  // ---- adaptive layout --------------------------------------------------------
+
+  /**
+   * Fit the board camera and backdrop to the active layout. Portrait zooms the
+   * board into the area above the bottom panel; landscape/desktop keeps the
+   * default full-view camera (identical to the original rendering).
+   */
+  private applyLayout(): void {
+    const layout = currentLayout();
+    const cam = this.cameras.main;
+    if (layout.mode === 'portrait') {
+      cam.setZoom(layout.zoom);
+      cam.centerOn(layout.focusX, layout.focusY);
+      this.backdropGfx.clear();
+    } else {
+      cam.setZoom(1);
+      cam.centerOn(GAME_W / 2, GAME_H / 2);
+      this.drawBackdrop();
+    }
+  }
+
+  private drawBackdrop(): void {
+    const bg = this.backdropGfx;
+    bg.clear();
+    if (currentLayout().mode === 'portrait') return; // camera clear color covers it
     // panel-side backdrop so the area right of the board is not empty
-    const bg = this.add.graphics().setDepth(DEPTH.deco);
     bg.fillStyle(0x0e1526, 1);
     bg.fillRect(BOARD_X + COLS * TILE + 2, 0, GAME_W - (BOARD_X + COLS * TILE + 2), GAME_H);
     bg.fillStyle(0x0b1020, 1);
     bg.fillRect(0, 0, BOARD_X, GAME_H);
     bg.fillRect(0, 0, GAME_W, BOARD_Y);
     bg.fillRect(0, BOARD_Y + ROWS * TILE + 2, GAME_W, GAME_H - (BOARD_Y + ROWS * TILE + 2));
+  }
+
+  /** Scale factor for in-world text so floaters/banners stay legible when the
+   *  portrait camera zooms the board down (always 1 in landscape). */
+  private uiScale(): number {
+    const layout = currentLayout();
+    return layout.mode === 'portrait' ? layout.uiK : 1;
+  }
+
+  private worldPoint(pointer: Phaser.Input.Pointer): Phaser.Math.Vector2 {
+    return this.cameras.main.getWorldPoint(pointer.x, pointer.y, this.tmpWorld);
   }
 
   // ---- input ---------------------------------------------------------------
@@ -321,8 +367,9 @@ export class GameScene extends Phaser.Scene {
       this.cancelAll();
       return;
     }
-    if (pointer.x >= PANEL_X || pointer.y < BOARD_Y || pointer.y > BOARD_Y + ROWS * TILE) return;
-    const tile = this.tileAt(pointer.x, pointer.y);
+    const wp = this.worldPoint(pointer);
+    if (wp.x >= PANEL_X || wp.y < BOARD_Y || wp.y > BOARD_Y + ROWS * TILE) return;
+    const tile = this.tileAt(wp.x, wp.y);
     if (!tile) return;
     const key = `${tile.c},${tile.r}`;
     const existing = this.towerGrid.get(key);
@@ -343,7 +390,8 @@ export class GameScene extends Phaser.Scene {
   }
 
   private onPointerMove(pointer: Phaser.Input.Pointer): void {
-    const tile = this.tileAt(pointer.x, pointer.y);
+    const wp = this.worldPoint(pointer);
+    const tile = this.tileAt(wp.x, wp.y);
     const c = tile ? tile.c : -1;
     const r = tile ? tile.r : -1;
     if (c !== this.hoverC || r !== this.hoverR) {
@@ -835,10 +883,11 @@ export class GameScene extends Phaser.Scene {
   }
 
   private floatText(x: number, y: number, str: string, color: string): void {
+    const k = this.uiScale();
     const t = this.add
       .text(x, y, str, {
         fontFamily: 'Verdana, Geneva, sans-serif',
-        fontSize: '14px',
+        fontSize: `${Math.round(14 * k)}px`,
         fontStyle: 'bold',
         color,
       })
@@ -846,7 +895,7 @@ export class GameScene extends Phaser.Scene {
       .setDepth(DEPTH.text);
     this.tweens.add({
       targets: t,
-      y: y - 26,
+      y: y - 26 * k,
       alpha: 0,
       duration: 750,
       ease: 'Quad.Out',
@@ -855,15 +904,16 @@ export class GameScene extends Phaser.Scene {
   }
 
   private banner(str: string, color = 0xffffff): void {
+    const k = this.uiScale();
     const hex = `#${color.toString(16).padStart(6, '0')}`;
     const t = this.add
-      .text(BOARD_X + (COLS * TILE) / 2, BOARD_Y + (ROWS * TILE) / 2 - 40, str, {
+      .text(BOARD_X + (COLS * TILE) / 2, BOARD_Y + (ROWS * TILE) / 2 - 40 * k, str, {
         fontFamily: 'Verdana, Geneva, sans-serif',
-        fontSize: '44px',
+        fontSize: `${Math.round(44 * k)}px`,
         fontStyle: 'bold',
         color: hex,
         stroke: '#000000',
-        strokeThickness: 6,
+        strokeThickness: Math.round(6 * k),
       })
       .setOrigin(0.5)
       .setDepth(DEPTH.banner)
@@ -879,7 +929,7 @@ export class GameScene extends Phaser.Scene {
         this.tweens.add({
           targets: t,
           alpha: 0,
-          y: t.y - 20,
+          y: t.y - 20 * k,
           delay: 700,
           duration: 400,
           onComplete: () => t.destroy(),

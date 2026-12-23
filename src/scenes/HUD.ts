@@ -16,6 +16,7 @@ import {
   type HudState,
   type TowerType,
 } from '../types';
+import { LAYOUT_EVENT, currentPortrait, type PortraitLayout } from '../layout';
 
 const FONT = 'Verdana, Geneva, sans-serif';
 const PANEL_W = GAME_W - PANEL_X - 8; // 356
@@ -69,6 +70,9 @@ export class HUDScene extends Phaser.Scene {
   private overlayTitle!: Phaser.GameObjects.Text;
   private overlaySub!: Phaser.GameObjects.Text;
 
+  /** non-null when the portrait bottom-panel layout is active */
+  private portrait: PortraitLayout | null = null;
+
   constructor() {
     super('HUD');
   }
@@ -78,15 +82,25 @@ export class HUDScene extends Phaser.Scene {
     // cycles); reset accumulating state so stale references to destroyed
     // game objects from a previous run can't leak into the new one.
     this.cards = [];
-    this.buildPanel();
-    this.buildCards();
-    this.buildInfoArea();
-    this.buildControls();
+    this.portrait = currentPortrait();
+    if (this.portrait) {
+      this.buildPortraitPanel();
+      this.buildPortraitCards();
+      this.buildPortraitInfo();
+      this.buildPortraitControls();
+    } else {
+      this.buildPanel();
+      this.buildCards();
+      this.buildInfoArea();
+      this.buildControls();
+    }
     this.buildOverlay();
 
     this.game.events.on(HUD_STATE_EVENT, this.applyState, this);
+    this.game.events.on(LAYOUT_EVENT, this.onLayoutChange, this);
     this.events.once(Phaser.Scenes.Events.SHUTDOWN, () => {
       this.game.events.off(HUD_STATE_EVENT, this.applyState, this);
+      this.game.events.off(LAYOUT_EVENT, this.onLayoutChange, this);
     });
     // ask the Game scene for the current state (it may have emitted before we existed)
     this.game.events.emit(HUD_NEED_STATE_EVENT);
@@ -94,6 +108,11 @@ export class HUDScene extends Phaser.Scene {
 
   private send(cmd: HudCommand): void {
     this.game.events.emit(HUD_CMD_EVENT, cmd);
+  }
+
+  private onLayoutChange(): void {
+    // orientation/viewport changed: rebuild the HUD for the new layout
+    this.scene.restart();
   }
 
   // ---- construction ----------------------------------------------------------
@@ -368,46 +387,358 @@ export class HUDScene extends Phaser.Scene {
       .setOrigin(0.5);
   }
 
-  private buildOverlay(): void {
-    const dim = this.add.rectangle(GAME_W / 2, GAME_H / 2, GAME_W, GAME_H, 0x000000, 0.72);
-    this.overlayTitle = this.add
-      .text(GAME_W / 2, 270, '', {
+  // ---- portrait bottom panel ---------------------------------------------------
+
+  private buildPortraitPanel(): void {
+    const p = this.portrait as PortraitLayout;
+    const u = p.ss;
+
+    this.add
+      .rectangle(p.worldW / 2, p.panelTop + p.panelH / 2, p.worldW, p.panelH, 0x141c2e, 0.97)
+      .setInteractive(); // swallow clicks aimed at the panel
+    const edge = this.add.graphics();
+    edge.lineStyle(2 * u, 0x2c3e5d, 1);
+    edge.lineBetween(0, p.panelTop, p.worldW, p.panelTop);
+
+    // stats row: gold / lives / wave in three even slots
+    const slotW = p.contentW / 3;
+    const iconScale = 1.05 * u;
+    const statStyle = {
+      fontFamily: FONT,
+      fontSize: `${Math.round(19 * u)}px`,
+      fontStyle: 'bold',
+    };
+
+    this.add.image(p.contentX + 14 * u, p.statsY, 'coin').setScale(iconScale);
+    this.goldText = this.add.text(p.contentX + 30 * u, p.statsY, `${START_GOLD}`, {
+      ...statStyle,
+      color: '#ffe082',
+    }).setOrigin(0, 0.5);
+
+    this.add.image(p.contentX + slotW + 14 * u, p.statsY, 'heart').setScale(iconScale);
+    this.livesText = this.add.text(p.contentX + slotW + 30 * u, p.statsY, '20', {
+      ...statStyle,
+      color: '#ef9a9a',
+    }).setOrigin(0, 0.5);
+
+    this.add.image(p.contentX + 2 * slotW + 14 * u, p.statsY, 'flag').setScale(iconScale);
+    this.waveText = this.add.text(p.contentX + 2 * slotW + 30 * u, p.statsY, '0/20', {
+      ...statStyle,
+      color: '#90caf9',
+    }).setOrigin(0, 0.5);
+
+    // endless row: score (left) and persisted best (right)
+    const star = this.add.image(p.contentX + 10 * u, p.endlessY, 'star').setScale(0.95 * u);
+    this.scoreText = this.add.text(p.contentX + 26 * u, p.endlessY, '0', {
+      fontFamily: FONT,
+      fontSize: `${Math.round(14 * u)}px`,
+      fontStyle: 'bold',
+      color: '#ffe082',
+    }).setOrigin(0, 0.5);
+    this.scoreBox = this.add.container(0, 0, [star, this.scoreText]);
+    this.scoreBox.setVisible(false);
+
+    this.bestText = this.add.text(p.contentX + p.contentW, p.endlessY, '', {
+      fontFamily: FONT,
+      fontSize: `${Math.round(11.5 * u)}px`,
+      fontStyle: 'bold',
+      color: '#7986cb',
+    }).setOrigin(1, 0.5);
+    this.bestText.setVisible(false);
+  }
+
+  private buildPortraitCards(): void {
+    const p = this.portrait as PortraitLayout;
+    const u = p.ss;
+    TOWER_ORDER.forEach((type, i) => {
+      const col = i % 2;
+      const row = Math.floor(i / 2);
+      const x = p.contentX + col * (p.cardW + p.cardGap);
+      const y = p.cardsY + row * (p.cardH + p.cardGap);
+      const def = TOWERS[type];
+
+      const bg = this.add
+        .rectangle(x + p.cardW / 2, y + p.cardH / 2, p.cardW, p.cardH, 0x1d2a44)
+        .setStrokeStyle(2 * u, 0x33456b)
+        .setInteractive({ useHandCursor: true });
+      const icon = this.add
+        .image(x + p.cardH * 0.44, y + p.cardH / 2, `turret-${type}`)
+        .setScale(u);
+      const name = this.add.text(x + p.cardH * 0.8, y + p.cardH * 0.34, def.name, {
         fontFamily: FONT,
-        fontSize: '58px',
+        fontSize: `${Math.round(16.5 * u)}px`,
+        fontStyle: 'bold',
+        color: '#e3f2fd',
+      }).setOrigin(0, 0.5);
+      const cost = this.add
+        .text(x + p.cardH * 0.8, y + p.cardH * 0.68, `${def.levels[0].cost}g`, {
+          fontFamily: FONT,
+          fontSize: `${Math.round(15 * u)}px`,
+          fontStyle: 'bold',
+          color: '#ffe082',
+        })
+        .setOrigin(0, 0.5);
+      const hotkey = this.add.text(x + p.cardW - 10 * u, y + 11 * u, `${i + 1}`, {
+        fontFamily: FONT,
+        fontSize: `${Math.round(11 * u)}px`,
+        color: '#5c6b8a',
+      }).setOrigin(1, 0.5);
+
+      bg.on('pointerover', () => {
+        if (!bg.getData('disabled')) bg.setFillStyle(0x24345a);
+      });
+      bg.on('pointerout', () => {
+        if (!bg.getData('selected')) bg.setFillStyle(0x1d2a44);
+      });
+      bg.on('pointerdown', () => {
+        sfx.unlock();
+        sfx.click();
+        this.send({ cmd: 'selectType', tower: type });
+      });
+
+      this.cards.push({ type, bg, icon, name, cost, hotkey });
+    });
+  }
+
+  private buildPortraitInfo(): void {
+    const p = this.portrait as PortraitLayout;
+    const u = p.ss;
+    const x0 = p.contentX;
+    const w = p.contentW;
+    const y0 = p.infoY;
+
+    // default hint
+    this.hintBox = this.add
+      .text(
+        x0 + w / 2,
+        y0 + p.infoH / 2,
+        'Pick a tower to build,\nor tap a built tower\nto upgrade or sell it.',
+        {
+          fontFamily: FONT,
+          fontSize: `${Math.round(13.5 * u)}px`,
+          color: '#8fa1c0',
+          align: 'center',
+          lineSpacing: 4 * u,
+        },
+      )
+      .setOrigin(0.5);
+
+    // placing box
+    this.placeName = this.add.text(x0, y0, '', {
+      fontFamily: FONT,
+      fontSize: `${Math.round(16.5 * u)}px`,
+      fontStyle: 'bold',
+      color: '#e3f2fd',
+    });
+    this.placeCost = this.add.text(x0 + w, y0, '', {
+      fontFamily: FONT,
+      fontSize: `${Math.round(15 * u)}px`,
+      fontStyle: 'bold',
+      color: '#ffe082',
+    }).setOrigin(1, 0);
+    this.placeDesc = this.add.text(x0, y0 + 26 * u, '', {
+      fontFamily: FONT,
+      fontSize: `${Math.round(12.5 * u)}px`,
+      color: '#8fa1c0',
+      wordWrap: { width: w },
+      lineSpacing: 3 * u,
+    });
+    const placeHint = this.add.text(
+      x0,
+      y0 + p.infoH - 34 * u,
+      'Tap a grass tile to build.\nRight-click or Esc to cancel.',
+      {
+        fontFamily: FONT,
+        fontSize: `${Math.round(11.5 * u)}px`,
+        color: '#5c6b8a',
+        lineSpacing: 3 * u,
+      },
+    );
+    this.placeBox = this.add.container(0, 0, [
+      this.placeName,
+      this.placeCost,
+      this.placeDesc,
+      placeHint,
+    ]);
+    this.placeBox.setVisible(false);
+
+    // selected-tower box (kills inline with the title to save vertical space)
+    this.towerTitle = this.add.text(x0, y0, '', {
+      fontFamily: FONT,
+      fontSize: `${Math.round(15.5 * u)}px`,
+      fontStyle: 'bold',
+      color: '#e3f2fd',
+    });
+    this.towerKills = this.add.text(x0 + w, y0 + 2 * u, '', {
+      fontFamily: FONT,
+      fontSize: `${Math.round(11.5 * u)}px`,
+      color: '#7986cb',
+    }).setOrigin(1, 0);
+    this.towerStats = this.add.text(x0, y0 + 24 * u, '', {
+      fontFamily: FONT,
+      fontSize: `${Math.round(12 * u)}px`,
+      color: '#b0bec5',
+      lineSpacing: 4 * u,
+    });
+
+    const btnH = (p.compact ? 40 : 44) * u;
+    const btnY = y0 + p.infoH - btnH;
+    const upW = w * 0.62;
+    this.upgradeBtn = this.makeButton(
+      x0,
+      btnY,
+      upW,
+      btnH,
+      0x2e7d32,
+      0x388e3c,
+      'Upgrade',
+      Math.round(14.5 * u),
+      () => this.send({ cmd: 'upgrade' }),
+    );
+    this.sellBtn = this.makeButton(
+      x0 + upW + 8 * u,
+      btnY,
+      w - upW - 8 * u,
+      btnH,
+      0xb34700,
+      0xc85500,
+      'Sell',
+      Math.round(13.5 * u),
+      () => this.send({ cmd: 'sell' }),
+    );
+
+    this.towerBox = this.add.container(0, 0, [
+      this.towerTitle,
+      this.towerStats,
+      this.towerKills,
+      this.upgradeBtn.rect,
+      this.upgradeBtn.text,
+      this.sellBtn.rect,
+      this.sellBtn.text,
+    ]);
+    this.towerBox.setVisible(false);
+  }
+
+  private buildPortraitControls(): void {
+    const p = this.portrait as PortraitLayout;
+    const u = p.ss;
+    this.waveBtn = this.makeButton(
+      p.contentX,
+      p.waveY,
+      p.contentW,
+      p.waveH,
+      0x1565c0,
+      0x1976d2,
+      'Start Wave',
+      Math.round(17 * u),
+      () => this.send({ cmd: 'startWave' }),
+    );
+    const halfW = (p.contentW - p.gap) / 2;
+    this.speedBtn = this.makeButton(
+      p.contentX,
+      p.smY,
+      halfW,
+      p.smH,
+      0x37474f,
+      0x455a64,
+      'Speed 1x',
+      Math.round(14 * u),
+      () => this.send({ cmd: 'toggleSpeed' }),
+    );
+    this.muteBtn = this.makeButton(
+      p.contentX + halfW + p.gap,
+      p.smY,
+      halfW,
+      p.smH,
+      0x37474f,
+      0x455a64,
+      'Sound: on',
+      Math.round(14 * u),
+      () => this.send({ cmd: 'toggleMute' }),
+    );
+  }
+
+  private buildOverlay(): void {
+    const p = this.portrait;
+    const W = p ? p.worldW : GAME_W;
+    const H = p ? p.worldH : GAME_H;
+    const u = p ? p.ss : 1;
+
+    const dim = this.add.rectangle(W / 2, H / 2, W, H, 0x000000, 0.72);
+    const titleY = p ? H * 0.34 : 270;
+    const subY = p ? titleY + 48 * u : 340;
+    this.overlayTitle = this.add
+      .text(W / 2, titleY, '', {
+        fontFamily: FONT,
+        fontSize: `${Math.round((p ? 44 : 58) * u)}px`,
         fontStyle: 'bold',
         color: '#ffd54f',
         stroke: '#000000',
-        strokeThickness: 8,
+        strokeThickness: p ? Math.round(6 * u) : 8,
       })
       .setOrigin(0.5);
-    this.overlaySub = this.add
-      .text(GAME_W / 2, 340, '', {
-        fontFamily: FONT,
-        fontSize: '20px',
-        color: '#cfd8dc',
-        align: 'center',
-      })
-      .setOrigin(0.5);
+    const subStyle: Phaser.Types.GameObjects.Text.TextStyle = {
+      fontFamily: FONT,
+      fontSize: `${Math.round((p ? 16 : 20) * u)}px`,
+      color: '#cfd8dc',
+      align: 'center',
+    };
+    if (p) subStyle.wordWrap = { width: W - 64 * u };
+    this.overlaySub = this.add.text(W / 2, subY, '', subStyle).setOrigin(0.5);
+
+    let btnW: number;
+    let btnH: number;
+    let btnFont: number;
+    let againX: number;
+    let againY: number;
+    let menuX: number;
+    let menuY: number;
+    if (p) {
+      btnH = Math.round(54 * u);
+      btnFont = Math.round(17 * u);
+      if (W / u >= 520) {
+        btnW = Math.round(210 * u);
+        const gap = 16 * u;
+        againX = W / 2 - btnW - gap / 2;
+        menuX = W / 2 + gap / 2;
+        againY = titleY + 96 * u;
+        menuY = againY;
+      } else {
+        btnW = Math.min(Math.round(300 * u), W - Math.round(72 * u));
+        againX = W / 2 - btnW / 2;
+        menuX = againX;
+        againY = titleY + 88 * u;
+        menuY = againY + btnH + Math.round(12 * u);
+      }
+    } else {
+      btnW = 220;
+      btnH = 56;
+      btnFont = 20;
+      againX = GAME_W / 2 - 236;
+      menuX = GAME_W / 2 + 16;
+      againY = 400;
+      menuY = 400;
+    }
     const again = this.makeButton(
-      GAME_W / 2 - 236,
-      400,
-      220,
-      56,
+      againX,
+      againY,
+      btnW,
+      btnH,
       0x1565c0,
       0x1976d2,
       'Play Again',
-      20,
+      btnFont,
       () => this.send({ cmd: 'restart' }),
     );
     const menu = this.makeButton(
-      GAME_W / 2 + 16,
-      400,
-      220,
-      56,
+      menuX,
+      menuY,
+      btnW,
+      btnH,
       0x455a64,
       0x546e7a,
       'Mode Select',
-      20,
+      btnFont,
       () => this.send({ cmd: 'menu' }),
     );
     this.overlay = this.add
@@ -526,10 +857,18 @@ export class HUDScene extends Phaser.Scene {
     if (hasSel && s.selected) {
       const sel = s.selected;
       this.towerTitle.setText(`${sel.name}  ·  Lv ${sel.level}/${sel.maxLevel}`);
-      let stats = `Damage ${sel.damage}    Range ${sel.range}\nRate ${sel.rate}/s`;
-      if (sel.splash) stats += `\nSplash radius ${sel.splash}`;
-      if (sel.slow) {
-        stats += `\nSlow ${Math.round(sel.slow * 100)}% for ${sel.slowDur}s`;
+      let stats: string;
+      if (this.portrait) {
+        // compact format for the narrow bottom panel
+        stats = `Damage ${sel.damage} · Range ${sel.range} · ${sel.rate}/s`;
+        if (sel.splash) stats += `\nSplash ${sel.splash}`;
+        if (sel.slow) stats += `\nSlow ${Math.round(sel.slow * 100)}% / ${sel.slowDur}s`;
+      } else {
+        stats = `Damage ${sel.damage}    Range ${sel.range}\nRate ${sel.rate}/s`;
+        if (sel.splash) stats += `\nSplash radius ${sel.splash}`;
+        if (sel.slow) {
+          stats += `\nSlow ${Math.round(sel.slow * 100)}% for ${sel.slowDur}s`;
+        }
       }
       this.towerStats.setText(stats);
       this.towerKills.setText(`Kills: ${sel.kills}`);
