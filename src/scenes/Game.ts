@@ -206,6 +206,8 @@ export class GameScene extends Phaser.Scene {
   private selectedTower: Tower | null = null;
   /** bestiary overlay open state (B key); the game keeps running while open */
   private bestiaryOpen = false;
+  /** in-game help ("How to Play") overlay open state (HUD ? button) */
+  private helpOpen = false;
 
   private enemies: Enemy[] = [];
   private towers: Tower[] = [];
@@ -260,6 +262,7 @@ export class GameScene extends Phaser.Scene {
     this.placing = null;
     this.selectedTower = null;
     this.bestiaryOpen = false;
+    this.helpOpen = false;
     this.paused = false;
     this.enemies = [];
     this.towers = [];
@@ -292,7 +295,8 @@ export class GameScene extends Phaser.Scene {
       kb.on('keydown-THREE', () => this.setPlacing('frost'));
       kb.on('keydown-FOUR', () => this.setPlacing('sniper'));
       kb.on('keydown-ESC', () => {
-        if (this.bestiaryOpen) this.toggleBestiary();
+        if (this.helpOpen) this.toggleHelp();
+        else if (this.bestiaryOpen) this.toggleBestiary();
         else this.cancelAll();
       });
       kb.on('keydown-SPACE', (ev: KeyboardEvent) => {
@@ -308,7 +312,11 @@ export class GameScene extends Phaser.Scene {
       // E mirrors the panel's Fuse button; a silent no-op unless the selected
       // tower is max level with a valid partner (see enterFusion).
       kb.on('keydown-E', () => this.enterFusion(true));
-      kb.on('keydown-B', () => this.toggleBestiary());
+      // B closes the help overlay when it is open, otherwise toggles the bestiary
+      kb.on('keydown-B', () => {
+        if (this.helpOpen) this.toggleHelp();
+        else this.toggleBestiary();
+      });
       kb.on('keydown-P', () => this.togglePause());
     }
 
@@ -586,6 +594,9 @@ export class GameScene extends Phaser.Scene {
         break;
       case 'toggleBestiary':
         this.toggleBestiary();
+        break;
+      case 'toggleHelp':
+        this.toggleHelp();
         break;
       case 'togglePause':
         this.togglePause();
@@ -1602,6 +1613,15 @@ export class GameScene extends Phaser.Scene {
     this.emitHud();
   }
 
+  /** Toggle the in-game help ("How to Play") overlay (HUD ? button). Like the
+   *  bestiary it is purely informational: the fight keeps running while open,
+   *  and × / Esc / B close it. */
+  private toggleHelp(): void {
+    this.helpOpen = !this.helpOpen;
+    sfx.click();
+    this.emitHud();
+  }
+
   // ---- active abilities ---------------------------------------------------------
 
   /** Ability bar tap: Meteor enters aiming mode (the next board tap is the
@@ -1794,6 +1814,7 @@ export class GameScene extends Phaser.Scene {
       recordLines: this.recordLines,
       phase: this.phase,
       bestiary: this.bestiaryOpen,
+      help: this.helpOpen,
       activeWaves: this.tracks.length,
       stackBonusPct: Math.round((stackBonusMul(Math.max(1, this.tracks.length)) - 1) * 100),
       nextMutants: this.nextWaveIntel(),

@@ -152,6 +152,8 @@ export interface HudState {
   phase: Phase;
   /** true while the bestiary overlay is open (game keeps running) */
   bestiary: boolean;
+  /** true while the in-game help ("How to Play") overlay is open */
+  help: boolean;
   /** number of waves currently live on the field (stacked waves); 0 in build */
   activeWaves: number;
   /** gold/score bonus percent granted by the current stack depth (0 = none) */
@@ -185,6 +187,7 @@ export type HudCommand =
   | { cmd: 'toggleSpeed' }
   | { cmd: 'toggleMute' }
   | { cmd: 'toggleBestiary' }
+  | { cmd: 'toggleHelp' }
   | { cmd: 'togglePause' }
   | { cmd: 'restart' }
   | { cmd: 'menu' };

@@ -2,6 +2,7 @@ import Phaser from 'phaser';
 import { sfx } from '../audio';
 import { GAME_H, GAME_W } from '../balance';
 import { LAYOUT_EVENT, currentLayout, type PortraitLayout } from '../layout';
+import { buildHelpOverlay } from '../help';
 import { loadRecords } from '../records';
 import type { GameMode } from '../types';
 
@@ -10,6 +11,9 @@ const FONT = 'Verdana, Geneva, sans-serif';
 /** Mode select shown before a run: Campaign (20 waves, win condition) or
  *  Endless (unbounded waves, score chase). */
 export class MenuScene extends Phaser.Scene {
+  /** in-game help ("How to Play") overlay, opened by the menu button */
+  private helpBox: Phaser.GameObjects.Container | null = null;
+
   constructor() {
     super('Menu');
   }
@@ -21,9 +25,63 @@ export class MenuScene extends Phaser.Scene {
     } else {
       this.buildLandscape();
     }
+    this.buildHelp();
+    // Esc / B close the help overlay (the × button does too)
+    const kb = this.input.keyboard;
+    if (kb) {
+      const closeHelp = (): void => {
+        if (this.helpBox?.visible) {
+          sfx.click();
+          this.helpBox.setVisible(false);
+        }
+      };
+      kb.on('keydown-ESC', closeHelp);
+      kb.on('keydown-B', closeHelp);
+    }
     this.game.events.on(LAYOUT_EVENT, this.onLayoutChange, this);
     this.events.once(Phaser.Scenes.Events.SHUTDOWN, () => {
       this.game.events.off(LAYOUT_EVENT, this.onLayoutChange, this);
+      this.helpBox = null;
+    });
+  }
+
+  /** The "How to Play" overlay, shared with the in-run HUD version. */
+  private buildHelp(): void {
+    const layout = currentLayout();
+    const p = layout.mode === 'portrait' ? layout : null;
+    const W = p ? p.worldW : GAME_W;
+    const H = p ? p.worldH : GAME_H;
+    const u = p ? p.ss : 1;
+    this.helpBox = buildHelpOverlay({
+      scene: this,
+      W,
+      H,
+      u,
+      note: '× / Esc / B closes',
+      onClose: () => this.helpBox?.setVisible(false),
+    });
+  }
+
+  /** Secondary-style button that opens the help overlay. */
+  private helpButton(x: number, y: number, w: number, h: number, fontSize: number): void {
+    const rect = this.add
+      .rectangle(x + w / 2, y + h / 2, w, h, 0x37474f)
+      .setStrokeStyle(2, 0x0d1321)
+      .setInteractive({ useHandCursor: true });
+    this.add
+      .text(x + w / 2, y + h / 2, 'How to Play', {
+        fontFamily: FONT,
+        fontSize: `${fontSize}px`,
+        fontStyle: 'bold',
+        color: '#ffffff',
+      })
+      .setOrigin(0.5);
+    rect.on('pointerover', () => rect.setFillStyle(0x455a64));
+    rect.on('pointerout', () => rect.setFillStyle(0x37474f));
+    rect.on('pointerdown', () => {
+      sfx.unlock();
+      sfx.click();
+      this.helpBox?.setVisible(true);
     });
   }
 
@@ -112,6 +170,8 @@ export class MenuScene extends Phaser.Scene {
         },
       )
       .setOrigin(0.5);
+
+    this.helpButton(GAME_W / 2 - 110, 590, 220, 46, 16);
   }
 
   private buildPortrait(p: PortraitLayout): void {
@@ -160,13 +220,16 @@ export class MenuScene extends Phaser.Scene {
       .setOrigin(0.5);
     this.recordLine(W / 2, titleY + 88 * u, best, u, W - 32 * u);
 
-    // mode cards stacked vertically, centered in the space above the footer
+    // mode cards stacked vertically, centered in the space above the footer;
+    // the How to Play button reserves a row between the cards and the footer
     const cardW = Math.min(W - 48 * u, 420 * u);
     const cardH = (p.compact ? 112 : 132) * u;
     const cardGap = 14 * u;
     const footerY = H - p.insets.bottom - 16 * u;
     const startY = titleY + 88 * u + 40 * u;
-    const availH = footerY - 24 * u - startY;
+    const howH = 46 * u;
+    const howBottom = footerY - 22 * u;
+    const availH = howBottom - howH - 14 * u - startY;
     const totalH = 2 * cardH + cardGap;
     const cardsY = startY + Math.max(0, (availH - totalH) / 2);
 
@@ -215,6 +278,9 @@ export class MenuScene extends Phaser.Scene {
         },
       )
       .setOrigin(0.5, 1);
+
+    const howW = Math.min(320 * u, W - 64 * u);
+    this.helpButton(W / 2 - howW / 2, howBottom - howH, howW, howH, Math.round(15 * u));
   }
 
   /** Secondary records line: deepest stack, most evolutions, discovered

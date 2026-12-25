@@ -27,6 +27,7 @@ import {
   type TowerType,
 } from '../types';
 import { LAYOUT_EVENT, currentPortrait, type PortraitLayout } from '../layout';
+import { buildHelpOverlay } from '../help';
 
 const FONT = 'Verdana, Geneva, sans-serif';
 const PANEL_W = GAME_W - PANEL_X - 8; // 356
@@ -102,6 +103,10 @@ export class HUDScene extends Phaser.Scene {
   private bestiaryBox!: Phaser.GameObjects.Container;
   /** its subtitle, reworded while the game is paused */
   private bestiarySub!: Phaser.GameObjects.Text;
+  /** in-game help ("How to Play") overlay; built once, toggled from HUD state */
+  private helpBox!: Phaser.GameObjects.Container;
+  /** the small ? button that opens the help overlay by tap */
+  private helpBtn!: ButtonRef;
   /** PAUSED overlay with the big Resume button (depth 90: above the HUD
    *  controls, below the bestiary so the bestiary stays readable on top) */
   private pauseBox!: Phaser.GameObjects.Container;
@@ -168,6 +173,7 @@ export class HUDScene extends Phaser.Scene {
     this.buildOverlay();
     this.buildBestiary();
     this.buildPauseOverlay();
+    this.buildHelp();
 
     this.game.events.on(HUD_STATE_EVENT, this.applyState, this);
     this.game.events.on(LAYOUT_EVENT, this.onLayoutChange, this);
@@ -553,12 +559,26 @@ export class HUDScene extends Phaser.Scene {
     );
 
     this.add
-      .text(INNER_X + INNER_W / 2, 700, '1-4 towers · Space wave · S sell · B info · F speed · M mute', {
+      .text(INNER_X, 696, '1-4 towers · Space wave · U up · S sell · E fuse\nB info · F speed · M mute · P pause · Esc cancel', {
         fontFamily: FONT,
         fontSize: '10px',
         color: '#4a5878',
+        lineSpacing: 3,
       })
-      .setOrigin(0.5);
+      .setOrigin(0, 0.5);
+
+    // small ? button: opens the in-game help overlay by tap
+    this.helpBtn = this.makeButton(
+      INNER_X + INNER_W - 34,
+      680,
+      32,
+      32,
+      0x37474f,
+      0x455a64,
+      '?',
+      16,
+      () => this.send({ cmd: 'toggleHelp' }),
+    );
   }
 
   /** The ability bar: one button per ability with a generated glyph, the gold
@@ -993,6 +1013,28 @@ export class HUDScene extends Phaser.Scene {
       () => this.send({ cmd: 'togglePause' }),
       'pause',
     );
+
+    // key-hint line (compact, both rows) + the small ? help button beside it
+    this.add
+      .text(p.contentX, p.hintY, '1-4 build · Space wave · U up · S sell\nE fuse · P pause · B info · F speed · M mute', {
+        fontFamily: FONT,
+        fontSize: `${Math.round(10.5 * u)}px`,
+        color: '#4a5878',
+        lineSpacing: 3 * u,
+      })
+      .setOrigin(0, 0.5);
+    const helpW = 38 * u;
+    this.helpBtn = this.makeButton(
+      p.contentX + p.contentW - helpW,
+      p.hintY - helpW / 2,
+      helpW,
+      helpW,
+      0x37474f,
+      0x455a64,
+      '?',
+      Math.round(19 * u),
+      () => this.send({ cmd: 'toggleHelp' }),
+    );
   }
 
   private buildOverlay(): void {
@@ -1285,6 +1327,28 @@ export class HUDScene extends Phaser.Scene {
 
     this.bestiaryBox = this.add.container(0, 0, objs).setDepth(110);
     this.bestiaryBox.setVisible(false);
+  }
+
+  // ---- in-game help overlay ----------------------------------------------------
+
+  /**
+   * "How to Play" overlay: the game's depth (stacked waves, fusion,
+   * abilities, pause & records) adapted from the README into short scannable
+   * sections. Scrollable when it overflows; closes via ×, Esc or B.
+   */
+  private buildHelp(): void {
+    const p = this.portrait;
+    const W = p ? p.worldW : GAME_W;
+    const H = p ? p.worldH : GAME_H;
+    const u = p ? p.ss : 1;
+    this.helpBox = buildHelpOverlay({
+      scene: this,
+      W,
+      H,
+      u,
+      note: '× / Esc / B closes · fight keeps running',
+      onClose: () => this.send({ cmd: 'toggleHelp' }),
+    });
   }
 
   // ---- pause overlay -----------------------------------------------------------
@@ -1587,6 +1651,8 @@ export class HUDScene extends Phaser.Scene {
     this.bestiaryBtn.icon?.setVisible(!over);
     this.pauseBtn.rect.setVisible(!over);
     this.pauseBtn.icon?.setVisible(!over);
+    this.helpBtn.rect.setVisible(!over);
+    this.helpBtn.text.setVisible(!over);
     if (!over) {
       if (s.phase === 'wave') {
         // stacking: another wave can be summoned in parallel for bonus gold
@@ -1613,6 +1679,8 @@ export class HUDScene extends Phaser.Scene {
 
     // bestiary overlay: usable while paused too, on top of the pause screen
     this.bestiaryBox.setVisible(s.bestiary);
+    // in-game help overlay (depth 120: above the bestiary and the end screen)
+    this.helpBox.setVisible(s.help);
     this.bestiarySub.setText(
       s.paused
         ? '× / B / Esc closes · game is paused'

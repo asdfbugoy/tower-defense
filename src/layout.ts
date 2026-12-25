@@ -72,6 +72,9 @@ export interface PortraitLayout {
   abH: number;
   smY: number;
   smH: number;
+  /** key-hint line below the small-button row (portrait HUD) */
+  hintY: number;
+  hintH: number;
 
   // ---- board camera fit (world units) ----
   boardArea: { x: number; y: number; w: number; h: number };
@@ -140,6 +143,7 @@ function computeLayout(mode: GameMode): Layout {
   const waveH = compact ? 46 : 48;
   const abH = compact ? 36 : 40;
   const smH = compact ? 38 : 40;
+  const hintH = compact ? 26 : 30;
 
   const contentH =
     statsH +
@@ -153,7 +157,9 @@ function computeLayout(mode: GameMode): Layout {
     gap +
     abH +
     gap +
-    smH;
+    smH +
+    gap +
+    hintH;
   const panelH = padTop + contentH + ins.bottom + padBottom;
   const panelTop = H - panelH;
 
@@ -211,6 +217,8 @@ function computeLayout(mode: GameMode): Layout {
     abH: u(abH),
     smY: 0,
     smH: u(smH),
+    hintY: 0, // filled below
+    hintH: u(hintH),
     boardArea: { x: u(areaX), y: u(areaY), w: u(areaW), h: u(areaH) },
     zoom,
     focusX,
@@ -226,6 +234,7 @@ function finalize(layout: Layout): Layout {
   p.waveY = p.infoY + p.infoH + p.gap;
   p.abY = p.waveY + p.waveH + p.gap;
   p.smY = p.abY + p.abH + p.gap;
+  p.hintY = p.smY + p.smH + p.gap + p.hintH / 2;
   return p;
 }
 
