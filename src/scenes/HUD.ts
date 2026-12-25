@@ -1,10 +1,14 @@
 import Phaser from 'phaser';
 import { sfx } from '../audio';
 import {
+  ENEMIES,
+  ENEMY_ORDER,
   GAME_H,
   GAME_W,
   MUTANTS,
+  MUTANT_ORDER,
   PANEL_X,
+  STACK_BONUS_PER_WAVE,
   START_GOLD,
   TOWERS,
   TOWER_ORDER,
@@ -60,6 +64,11 @@ export class HUDScene extends Phaser.Scene {
   private intelHead!: Phaser.GameObjects.Text;
   private intelBody!: Phaser.GameObjects.Text;
 
+  /** stacked-wave indicator: how many waves are live and the bonus they pay */
+  private stackText!: Phaser.GameObjects.Text;
+  /** bestiary overlay (B key), built once and toggled from HUD state */
+  private bestiaryBox!: Phaser.GameObjects.Container;
+
   private towerBox!: Phaser.GameObjects.Container;
   private towerTitle!: Phaser.GameObjects.Text;
   private towerStats!: Phaser.GameObjects.Text;
@@ -100,6 +109,7 @@ export class HUDScene extends Phaser.Scene {
       this.buildControls();
     }
     this.buildOverlay();
+    this.buildBestiary();
 
     this.game.events.on(HUD_STATE_EVENT, this.applyState, this);
     this.game.events.on(LAYOUT_EVENT, this.onLayoutChange, this);
@@ -192,6 +202,17 @@ export class HUDScene extends Phaser.Scene {
       fontStyle: 'bold',
       color: '#7986cb',
     });
+
+    // stacked-wave indicator, right-aligned on the BUILD label row
+    this.stackText = this.add
+      .text(INNER_X + INNER_W, 116, '', {
+        fontFamily: FONT,
+        fontSize: '12px',
+        fontStyle: 'bold',
+        color: '#ffab40',
+      })
+      .setOrigin(1, 0);
+    this.stackText.setVisible(false);
   }
 
   private buildCards(): void {
@@ -400,7 +421,7 @@ export class HUDScene extends Phaser.Scene {
     );
 
     this.add
-      .text(INNER_X + INNER_W / 2, 690, '1-4 towers · Space wave · F speed · M mute', {
+      .text(INNER_X + INNER_W / 2, 690, '1-4 towers · Space wave · S sell · B info · F speed · M mute', {
         fontFamily: FONT,
         fontSize: '11px',
         color: '#4a5878',
@@ -655,6 +676,25 @@ export class HUDScene extends Phaser.Scene {
     ).setOrigin(0.5, 1);
     this.intelBox = this.add.container(0, 0, [this.intelBody]);
     this.intelBox.setVisible(false);
+
+    // stacked-wave indicator pinned to the info slot (mutually exclusive with
+    // the build-phase mutant intel line: one lives in build, one in combat)
+    this.stackText = this.add
+      .text(
+        x0 + w / 2,
+        y0 + p.infoH - 4 * u,
+        '',
+        {
+          fontFamily: FONT,
+          fontSize: `${Math.round(11.5 * u)}px`,
+          fontStyle: 'bold',
+          color: '#ffab40',
+          align: 'center',
+          wordWrap: { width: w },
+        },
+      )
+      .setOrigin(0.5, 1);
+    this.stackText.setVisible(false);
   }
 
   private buildPortraitControls(): void {
@@ -791,6 +831,148 @@ export class HUDScene extends Phaser.Scene {
       ])
       .setDepth(100);
     this.overlay.setVisible(false);
+  }
+
+  // ---- bestiary overlay ---------------------------------------------------------
+
+  /**
+   * Full-screen bestiary (B key): every base enemy plus every mutant variant,
+   * with stats read live from the game's own ENEMIES/MUTANTS definitions and a
+   * one-line behavior note. Purely informational — it never pauses the game.
+   */
+  private buildBestiary(): void {
+    const p = this.portrait;
+    const W = p ? p.worldW : GAME_W;
+    const H = p ? p.worldH : GAME_H;
+    const u = p ? p.ss : 1;
+    const rowH = (p ? 40 : 48) * u;
+    const panelW = Math.min(880 * u, W - 16 * u);
+    const panelH = (p ? 500 : 576) * u;
+    const x0 = W / 2 - panelW / 2;
+    const y0 = H / 2 - panelH / 2;
+    const iconX = x0 + (p ? 30 : 44) * u;
+    const textX = x0 + (p ? 54 : 78) * u;
+    const textW = x0 + panelW - 24 * u - textX;
+
+    const objs: Phaser.GameObjects.GameObject[] = [
+      this.add.rectangle(W / 2, H / 2, W, H, 0x000000, 0.78),
+      this.add
+        .rectangle(W / 2, H / 2, panelW, panelH, 0x141c2e, 0.98)
+        .setStrokeStyle(2 * u, 0x2c3e5d),
+    ];
+
+    const addText = (
+      x: number,
+      y: number,
+      str: string,
+      size: number,
+      color: string,
+      opts: { bold?: boolean; originX?: number; wrap?: boolean } = {},
+    ): Phaser.GameObjects.Text => {
+      const style: Phaser.Types.GameObjects.Text.TextStyle = {
+        fontFamily: FONT,
+        fontSize: `${Math.round(size * u)}px`,
+        color,
+      };
+      if (opts.bold) style.fontStyle = 'bold';
+      if (opts.wrap) style.wordWrap = { width: textW };
+      const t = this.add.text(x, y, str, style);
+      t.setOrigin(opts.originX ?? 0, 0);
+      objs.push(t);
+      return t;
+    };
+
+    // title + close hint
+    addText(W / 2, y0 + 18 * u, 'BESTIARY', 26, '#ffd54f', { bold: true, originX: 0.5 });
+    addText(
+      W / 2,
+      y0 + 48 * u,
+      'B or Esc to close · the battle keeps running while you read',
+      11.5,
+      '#8fa1c0',
+      { originX: 0.5 },
+    );
+
+    let y = y0 + 74 * u;
+    addText(x0 + 24 * u, y, 'ENEMIES', 12, '#7986cb', { bold: true });
+    y += 18 * u;
+
+    // base enemies: stats straight from the ENEMIES definitions
+    for (const type of ENEMY_ORDER) {
+      const def = ENEMIES[type];
+      const src = this.textures.get(def.texture).getSourceImage();
+      const iconScale = ((p ? 26 : 36) * u) / Math.max(src.width, src.height);
+      objs.push(
+        this.add.image(iconX, y + rowH / 2, def.texture).setScale(iconScale),
+      );
+      const stats = p
+        ? `HP ${def.hp} · Spd ${def.speed} · Arm ${def.armor} · +${def.gold}g`
+        : `HP ${def.hp} · Speed ${def.speed} · Armor ${def.armor} · +${def.gold}g · ${def.livesCost} ${def.livesCost === 1 ? 'life' : 'lives'}`;
+      if (p) {
+        addText(textX, y + 2 * u, `${def.name} — ${stats}`, 11.5, '#e3f2fd', { wrap: true });
+        addText(textX, y + 20 * u, def.desc, 10.5, '#8fa1c0', { wrap: true });
+      } else {
+        addText(textX, y + 3 * u, def.name, 15, '#e3f2fd', { bold: true });
+        addText(textX + 140 * u, y + 6 * u, stats, 12.5, '#b0bec5');
+        addText(textX, y + 26 * u, def.desc, 11.5, '#8fa1c0', { wrap: true });
+      }
+      y += rowH;
+    }
+
+    // mutant variants: modifiers straight from the MUTANTS definitions
+    addText(
+      x0 + 24 * u,
+      y + 6 * u,
+      'MUTANT INVADERS · any enemy can arrive mutated',
+      12,
+      '#ce93d8',
+      { bold: true },
+    );
+    y += 24 * u;
+    for (const kind of MUTANT_ORDER) {
+      const def = MUTANTS[kind];
+      const src = this.textures.get(`badge-${kind}`).getSourceImage();
+      const iconScale = ((p ? 20 : 26) * u) / Math.max(src.width, src.height);
+      objs.push(
+        this.add.image(iconX, y + rowH / 2, `badge-${kind}`).setScale(iconScale),
+      );
+      const tintHex = `#${def.tint.toString(16).padStart(6, '0')}`;
+      const mods = p
+        ? `HP ×${def.hpMul} · Spd ×${def.speedMul} · Arm +${def.armorAdd}`
+        : `HP ×${def.hpMul} · Speed ×${def.speedMul} · Armor +${def.armorAdd}`;
+      const split =
+        def.splitHpFrac > 0
+          ? ` · splits into 2 at ${Math.round(def.splitHpFrac * 100)}% HP`
+          : '';
+      if (p) {
+        // narrow panel: keep the stats line short and fold the split detail
+        // into the note line so nothing wraps into the next row
+        const splitNote =
+          def.splitHpFrac > 0 ? ` (2 × ${Math.round(def.splitHpFrac * 100)}% HP)` : '';
+        addText(textX, y + 2 * u, `${def.name} — ${mods}`, 11.5, tintHex, {
+          bold: true,
+          wrap: true,
+        });
+        addText(textX, y + 20 * u, def.desc + splitNote, 10.5, '#8fa1c0', { wrap: true });
+      } else {
+        addText(textX, y + 3 * u, def.name, 15, tintHex, { bold: true });
+        addText(textX + 140 * u, y + 6 * u, `${mods}${split}`, 12.5, '#b0bec5');
+        addText(textX, y + 26 * u, def.desc, 11.5, '#8fa1c0', { wrap: true });
+      }
+      y += rowH;
+    }
+
+    addText(
+      W / 2,
+      y0 + panelH - 22 * u,
+      'Stats are base values — HP and speed scale with the wave on the field',
+      10.5,
+      '#5c6b8a',
+      { originX: 0.5 },
+    );
+
+    this.bestiaryBox = this.add.container(0, 0, objs).setDepth(110);
+    this.bestiaryBox.setVisible(false);
   }
 
   private makeButton(
@@ -931,14 +1113,29 @@ export class HUDScene extends Phaser.Scene {
       this.sellBtn.setLabel(`Sell  +${sel.sellValue}g`);
     }
 
+    // stacked-wave indicator: live wave count + the bonus they pay
+    const stacked = s.activeWaves >= 2;
+    this.stackText.setVisible(stacked);
+    if (stacked) {
+      this.stackText.setText(`×${s.activeWaves} WAVES LIVE · +${s.stackBonusPct}% GOLD`);
+    }
+
     // wave button
     const over = s.phase === 'won' || s.phase === 'lost';
     this.waveBtn.rect.setVisible(!over);
     this.waveBtn.text.setVisible(!over);
     if (!over) {
       if (s.phase === 'wave') {
-        this.waveBtn.setLabel(`Wave ${s.wave} — incoming…`);
-        this.waveBtn.setEnabled(false);
+        // stacking: another wave can be summoned in parallel for bonus gold
+        const canStack = s.mode === 'endless' || s.wave < s.totalWaves;
+        if (canStack) {
+          const nextPct = Math.round(s.activeWaves * STACK_BONUS_PER_WAVE * 100);
+          this.waveBtn.setLabel(`Stack Wave ${s.wave + 1}  +${nextPct}% gold`);
+          this.waveBtn.setEnabled(true);
+        } else {
+          this.waveBtn.setLabel(`Wave ${s.wave} — incoming…`);
+          this.waveBtn.setEnabled(false);
+        }
       } else if (s.countdown !== null) {
         this.waveBtn.setLabel(`Start Wave ${s.wave + 1}  (${s.countdown}s)`);
         this.waveBtn.setEnabled(true);
@@ -950,6 +1147,9 @@ export class HUDScene extends Phaser.Scene {
 
     this.speedBtn.setLabel(`Speed ${s.speed}x`);
     this.muteBtn.setLabel(`Sound: ${s.muted ? 'off' : 'on'}`);
+
+    // bestiary overlay (game keeps running while it is open)
+    this.bestiaryBox.setVisible(s.bestiary);
 
     // end overlay
     this.overlay.setVisible(over);

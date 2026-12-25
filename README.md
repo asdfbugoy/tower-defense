@@ -23,7 +23,21 @@ sound are generated at boot).
   tile to place it. Right-click or `Esc` cancels.
 - Click a built tower to open its panel: upgrade (3 levels) or sell (70% refund).
 - `Space` starts the next wave, `F` toggles 2x speed, `M` mutes, `U` upgrades the
-  selected tower (same as its panel's upgrade button).
+  selected tower (same as its panel's upgrade button), and `S` sells it (same
+  70% refund as the panel's sell button). With nothing selected, `U`/`S` do nothing.
+- `B` opens the **bestiary**: every enemy in the game — the base types plus the
+  Swift/Bulwark/Splitter mutant variants — with its stats (HP, speed, armor,
+  gold reward) and a one-line behavior note. It never pauses the fight; press
+  `B` or `Esc` to close it.
+- **Stacked waves**: while a wave is still live (spawning or enemies still on
+  the field), the start-wave control can be triggered again — the button now
+  reads "Stack Wave" and `Space` works too — summoning the next wave in
+  parallel. Every wave stacked on top of the live one adds **+25% gold and
+  score** from kills and wave-clear bonuses, with no cap on stack depth: more
+  reward, but also more enemies pressing all at once. The HUD shows how many
+  waves are live and the bonus they pay. Works in Campaign and Endless;
+  stacking advances through the 20-wave campaign sequence and the win
+  condition (survive all 20) is unchanged.
 - Campaign: survive all 20 waves. Bosses arrive on waves 10, 15 and 20.
 - **Mutant Invaders**: some enemies arrive mutated — **Swift** (magenta,
   much faster but fragile), **Bulwark** (amber, slow and heavily armored) or

@@ -138,6 +138,7 @@ export const ENEMIES: Record<EnemyType, EnemyDef> = {
   normal: {
     key: 'normal',
     name: 'Grunt',
+    desc: 'Baseline infantry — arrives in large numbers.',
     hp: 60,
     speed: 62,
     gold: 6,
@@ -152,6 +153,7 @@ export const ENEMIES: Record<EnemyType, EnemyDef> = {
   fast: {
     key: 'fast',
     name: 'Sprite',
+    desc: 'Light and quick — slips through before slow towers react.',
     hp: 38,
     speed: 115,
     gold: 7,
@@ -166,6 +168,7 @@ export const ENEMIES: Record<EnemyType, EnemyDef> = {
   tank: {
     key: 'tank',
     name: 'Juggernaut',
+    desc: 'An armored wall that shrugs off weak hits.',
     hp: 240,
     speed: 40,
     gold: 16,
@@ -180,6 +183,7 @@ export const ENEMIES: Record<EnemyType, EnemyDef> = {
   flying: {
     key: 'flying',
     name: 'Shrieker',
+    desc: 'Ignores the path — and cannons cannot hit it.',
     hp: 78,
     speed: 85,
     gold: 10,
@@ -195,6 +199,7 @@ export const ENEMIES: Record<EnemyType, EnemyDef> = {
   boss: {
     key: 'boss',
     name: 'Warlord',
+    desc: 'A walking fortress — letting it through is catastrophic.',
     hp: 1750,
     speed: 33,
     gold: 120,
@@ -207,6 +212,8 @@ export const ENEMIES: Record<EnemyType, EnemyDef> = {
     color: 0xe53935,
   },
 };
+
+export const ENEMY_ORDER: EnemyType[] = ['normal', 'fast', 'tank', 'flying', 'boss'];
 
 /** Enemy hp multiplier for a given wave number (1-based). */
 export function hpScale(wave: number): number {
@@ -227,6 +234,18 @@ export function endlessWaveScore(wave: number): number {
 /** Gold bonus for clearing a wave. */
 export function waveBonus(wave: number): number {
   return 20 + wave * 2;
+}
+
+// ---- stacked waves ----------------------------------------------------------
+
+/** Gold/score bonus each additional parallel wave grants, as a fraction.
+ *  Stacking is risk-reward: the bonus is tempting, but every extra wave adds
+ *  full enemy pressure on top of the one already on the field. */
+export const STACK_BONUS_PER_WAVE = 0.25;
+
+/** Gold/score multiplier for `depth` waves stacked in parallel (depth 1 = none). */
+export function stackBonusMul(depth: number): number {
+  return 1 + Math.max(0, depth - 1) * STACK_BONUS_PER_WAVE;
 }
 
 // ---- mutant invaders ---------------------------------------------------------

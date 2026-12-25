@@ -23,6 +23,7 @@ import {
   hpScale,
   pathPoints,
   speedScale,
+  stackBonusMul,
   towerStats,
   waveBonus,
   waveMutantIntel,
@@ -114,6 +115,15 @@ interface Projectile {
   dead: boolean;
 }
 
+/** One live wave in a (possibly stacked) wave run: its own spawn timeline.
+ *  Stacking pushes additional tracks while a wave is still active. */
+interface WaveTrack {
+  wave: number;
+  queue: SpawnItem[];
+  /** seconds since this track started spawning */
+  time: number;
+}
+
 const DEPTH = {
   board: 0,
   deco: 1,
@@ -144,6 +154,8 @@ export class GameScene extends Phaser.Scene {
 
   private placing: TowerType | null = null;
   private selectedTower: Tower | null = null;
+  /** bestiary overlay open state (B key); the game keeps running while open */
+  private bestiaryOpen = false;
 
   private enemies: Enemy[] = [];
   private towers: Tower[] = [];
@@ -152,8 +164,7 @@ export class GameScene extends Phaser.Scene {
   private pathTiles = computePathTiles();
   private points = pathPoints();
 
-  private spawnQueue: SpawnItem[] = [];
-  private waveTime = 0;
+  private tracks: WaveTrack[] = [];
   private nextId = 1;
   private hudAccum = 0;
   private intelCache: { key: string; value: MutantIntel[] } | null = null;
@@ -189,12 +200,12 @@ export class GameScene extends Phaser.Scene {
     this.speed = 1;
     this.placing = null;
     this.selectedTower = null;
+    this.bestiaryOpen = false;
     this.enemies = [];
     this.towers = [];
     this.projectiles = [];
     this.towerGrid.clear();
-    this.spawnQueue = [];
-    this.waveTime = 0;
+    this.tracks = [];
     this.intelCache = null;
     this.time.timeScale = 1;
     this.tweens.timeScale = 1;
@@ -220,11 +231,16 @@ export class GameScene extends Phaser.Scene {
       kb.on('keydown-TWO', () => this.setPlacing('cannon'));
       kb.on('keydown-THREE', () => this.setPlacing('frost'));
       kb.on('keydown-FOUR', () => this.setPlacing('sniper'));
-      kb.on('keydown-ESC', () => this.cancelAll());
+      kb.on('keydown-ESC', () => {
+        if (this.bestiaryOpen) this.toggleBestiary();
+        else this.cancelAll();
+      });
       kb.on('keydown-SPACE', () => this.startWave());
       kb.on('keydown-F', () => this.toggleSpeed());
       kb.on('keydown-M', () => this.toggleMute());
       kb.on('keydown-U', () => this.upgradeSelected());
+      kb.on('keydown-S', () => this.sellSelected());
+      kb.on('keydown-B', () => this.toggleBestiary());
     }
 
     this.game.events.on(HUD_CMD_EVENT, this.onCommand, this);
@@ -639,28 +655,48 @@ export class GameScene extends Phaser.Scene {
 
   // ---- waves ---------------------------------------------------------------
 
+  /** Start the next wave — or, while a wave is still live, stack it in
+   *  parallel: both waves spawn and fight at once for a scaling gold/score
+   *  bonus. No cap on stack depth; the risk is the extra pressure. */
   startWave(): void {
-    if (this.phase !== 'build') return;
+    if (this.phase !== 'build' && this.phase !== 'wave') return;
     if (this.mode === 'campaign' && this.wave >= TOTAL_WAVES) return;
+    const stacking = this.phase === 'wave';
     this.wave += 1;
     this.phase = 'wave';
-    this.waveTime = 0;
     this.autoCountdown = null;
-    this.spawnQueue = buildWaveQueue(this.wave, this.mode);
+    const queue = buildWaveQueue(this.wave, this.mode);
+    this.tracks.push({ wave: this.wave, queue, time: 0 });
     sfx.waveStart();
-    const mutants = this.spawnQueue.some((item) => item.mutant !== null);
-    this.banner(mutants ? `WAVE ${this.wave} · MUTANTS` : `WAVE ${this.wave}`);
+    if (stacking) {
+      const pct = Math.round((stackBonusMul(this.tracks.length) - 1) * 100);
+      this.banner(`WAVE ${this.wave} STACKED · +${pct}% GOLD`);
+    } else {
+      const mutants = queue.some((item) => item.mutant !== null);
+      this.banner(mutants ? `WAVE ${this.wave} · MUTANTS` : `WAVE ${this.wave}`);
+    }
     this.emitHud();
   }
 
+  /** Every stacked wave has finished spawning and the field is clean: award
+   *  each cleared wave's bonus, scaled by the stack depth it cleared at. */
   private waveCleared(): void {
-    const bonus = waveBonus(this.wave);
+    const depth = this.tracks.length;
+    const mul = stackBonusMul(depth);
+    let bonus = 0;
+    let waveScore = 0;
+    for (const tr of this.tracks) {
+      bonus += Math.round(waveBonus(tr.wave) * mul);
+      if (this.mode === 'endless') waveScore += Math.round(endlessWaveScore(tr.wave) * mul);
+    }
+    this.tracks = [];
     this.gold += bonus;
     sfx.coin();
+    const label = depth > 1 ? `WAVES CLEARED  +${bonus}g` : `WAVE CLEARED  +${bonus}g`;
     if (this.mode === 'endless') {
       // no win state: the waves simply keep coming
-      this.score += endlessWaveScore(this.wave);
-      this.banner(`WAVE CLEARED  +${bonus}g`, 0x81c784);
+      this.score += waveScore;
+      this.banner(label, 0x81c784);
       this.phase = 'build';
       this.autoCountdown = INTERMISSION;
       this.emitHud();
@@ -673,7 +709,7 @@ export class GameScene extends Phaser.Scene {
       this.emitHud();
       return;
     }
-    this.banner(`WAVE CLEARED  +${bonus}g`, 0x81c784);
+    this.banner(label, 0x81c784);
     this.phase = 'build';
     this.autoCountdown = INTERMISSION;
     this.emitHud();
@@ -691,14 +727,14 @@ export class GameScene extends Phaser.Scene {
     this.emitHud();
   }
 
-  private spawnEnemy(type: EnemyType, mutant: MutantKind | null = null): void {
+  private spawnEnemy(type: EnemyType, mutant: MutantKind | null, wave: number): void {
     const def = ENEMIES[type];
     const mul = mutant ? MUTANTS[mutant] : null;
-    const hp = Math.round(def.hp * (mul ? mul.hpMul : 1) * hpScale(this.wave));
+    const hp = Math.round(def.hp * (mul ? mul.hpMul : 1) * hpScale(wave));
     const speed =
       def.speed *
       (mul ? mul.speedMul : 1) *
-      (this.mode === 'endless' ? speedScale(this.wave) : 1);
+      (this.mode === 'endless' ? speedScale(wave) : 1);
     const start = this.points[0];
     this.addEnemy({
       type,
@@ -916,12 +952,16 @@ export class GameScene extends Phaser.Scene {
   private killEnemy(e: Enemy, source: Tower | null): void {
     if (e.dead) return;
     e.dead = true;
-    this.gold += e.gold;
-    if (this.mode === 'endless') this.score += e.score;
+    // stacked waves pay a scaling bonus on every kill (gold in both modes,
+    // score in endless); depth 1 (no stacking) pays the base reward
+    const mul = stackBonusMul(Math.max(1, this.tracks.length));
+    const gold = Math.round(e.gold * mul);
+    this.gold += gold;
+    if (this.mode === 'endless') this.score += Math.round(e.score * mul);
     if (source) source.kills += 1;
     sfx.death();
     sfx.coin();
-    this.floatText(e.x, e.y - e.radius - 6, `+${e.gold}`, '#ffd54f');
+    this.floatText(e.x, e.y - e.radius - 6, `+${gold}`, '#ffd54f');
     const fxColor = e.mutant ? MUTANTS[e.mutant].tint : e.color;
     const bigBoss = e.type === 'boss' && e.gen === 0;
     this.burst(e.x, e.y, fxColor, bigBoss ? 26 : 10, bigBoss ? 170 : 100);
@@ -1135,6 +1175,14 @@ export class GameScene extends Phaser.Scene {
     this.emitHud();
   }
 
+  /** Toggle the bestiary overlay (B key). Purely informational: the game
+   *  keeps running while it is open. */
+  private toggleBestiary(): void {
+    this.bestiaryOpen = !this.bestiaryOpen;
+    sfx.click();
+    this.emitHud();
+  }
+
   // ---- HUD sync ------------------------------------------------------------------------
 
   /** Mutant kinds queued for the upcoming wave (build-phase intel). The spawn
@@ -1163,6 +1211,9 @@ export class GameScene extends Phaser.Scene {
       best: this.best,
       newBest: this.newBest,
       phase: this.phase,
+      bestiary: this.bestiaryOpen,
+      activeWaves: this.tracks.length,
+      stackBonusPct: Math.round((stackBonusMul(Math.max(1, this.tracks.length)) - 1) * 100),
       nextMutants: this.nextWaveIntel(),
       countdown: this.autoCountdown === null ? null : Math.ceil(this.autoCountdown),
       speed: this.speed,
@@ -1199,12 +1250,14 @@ export class GameScene extends Phaser.Scene {
       }
     }
 
-    // spawning
+    // spawning (every stacked wave runs its own timeline in parallel)
     if (this.phase === 'wave') {
-      this.waveTime += dt;
-      while (this.spawnQueue.length > 0 && this.spawnQueue[0].t <= this.waveTime) {
-        const item = this.spawnQueue.shift()!;
-        this.spawnEnemy(item.type, item.mutant);
+      for (const tr of this.tracks) {
+        tr.time += dt;
+        while (tr.queue.length > 0 && tr.queue[0].t <= tr.time) {
+          const item = tr.queue.shift()!;
+          this.spawnEnemy(item.type, item.mutant, tr.wave);
+        }
       }
     }
 
@@ -1213,8 +1266,13 @@ export class GameScene extends Phaser.Scene {
     this.updateProjectiles(dt);
     this.drawBars();
 
-    // wave cleared?
-    if (this.phase === 'wave' && this.spawnQueue.length === 0 && this.enemies.length === 0) {
+    // wave cleared? (only once every stacked wave has finished spawning
+    // and the field is completely clean)
+    if (
+      this.phase === 'wave' &&
+      this.enemies.length === 0 &&
+      this.tracks.every((tr) => tr.queue.length === 0)
+    ) {
       this.waveCleared();
     }
   }

@@ -45,6 +45,8 @@ export interface TowerDef {
 export interface EnemyDef {
   key: EnemyType;
   name: string;
+  /** one-line behavior note (shown in the bestiary) */
+  desc: string;
   hp: number;
   speed: number;
   gold: number;
@@ -93,6 +95,12 @@ export interface HudState {
   /** true when the just-finished endless run beat the persisted best */
   newBest: boolean;
   phase: Phase;
+  /** true while the bestiary overlay is open (game keeps running) */
+  bestiary: boolean;
+  /** number of waves currently live on the field (stacked waves); 0 in build */
+  activeWaves: number;
+  /** gold/score bonus percent granted by the current stack depth (0 = none) */
+  stackBonusPct: number;
   /** mutant kinds (with counts) queued for the upcoming wave; build-phase intel */
   nextMutants: MutantIntel[];
   /** seconds until auto-start of next wave; null = waiting for player */
