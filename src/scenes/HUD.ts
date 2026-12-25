@@ -31,6 +31,8 @@ const INNER_W = PANEL_W - 32;
 interface ButtonRef {
   rect: Phaser.GameObjects.Rectangle;
   text: Phaser.GameObjects.Text;
+  /** generated-art glyph shown left of the label, when the button has one */
+  icon?: Phaser.GameObjects.Image;
   setEnabled(v: boolean): void;
   setLabel(s: string): void;
 }
@@ -79,6 +81,8 @@ export class HUDScene extends Phaser.Scene {
   private waveBtn!: ButtonRef;
   private speedBtn!: ButtonRef;
   private muteBtn!: ButtonRef;
+  /** opens the bestiary overlay by tap (the B key keeps working) */
+  private bestiaryBtn!: ButtonRef;
 
   private overlay!: Phaser.GameObjects.Container;
   private overlayTitle!: Phaser.GameObjects.Text;
@@ -301,16 +305,37 @@ export class HUDScene extends Phaser.Scene {
       color: '#8fa1c0',
       wordWrap: { width: INNER_W },
     });
-    const placeHint = this.add.text(INNER_X, y0 + 110, 'Tap a grass tile to build.\nRight-click or Esc to cancel.', {
-      fontFamily: FONT,
-      fontSize: '13px',
-      color: '#5c6b8a',
-    });
+    const placeHint = this.add.text(
+      INNER_X,
+      y0 + 120,
+      'Tap a grass tile to build.\nRetap the card, tap Cancel,\nright-click, or Esc.',
+      {
+        fontFamily: FONT,
+        fontSize: '13px',
+        color: '#5c6b8a',
+        wordWrap: { width: INNER_W - 104 },
+        lineSpacing: 3,
+      },
+    ).setOrigin(0, 0.5);
+    // tap-only cancel path for placement (matches the HUD secondary-button style)
+    const cancelBtn = this.makeButton(
+      INNER_X + INNER_W - 96,
+      y0 + 100,
+      96,
+      40,
+      0x37474f,
+      0x455a64,
+      'Cancel',
+      14,
+      () => this.send({ cmd: 'deselect' }),
+    );
     this.placeBox = this.add.container(0, 0, [
       this.placeName,
       this.placeCost,
       this.placeDesc,
       placeHint,
+      cancelBtn.rect,
+      cancelBtn.text,
     ]);
     this.placeBox.setVisible(false);
 
@@ -397,27 +422,41 @@ export class HUDScene extends Phaser.Scene {
       () => this.send({ cmd: 'startWave' }),
     );
 
+    // bottom control row: speed / mute / bestiary, three even tap targets
+    const thirdW = (INNER_W - 18) / 3;
     this.speedBtn = this.makeButton(
       INNER_X,
       624,
-      156,
+      thirdW,
       42,
       0x37474f,
       0x455a64,
       'Speed 1x',
-      15,
+      13,
       () => this.send({ cmd: 'toggleSpeed' }),
     );
     this.muteBtn = this.makeButton(
-      INNER_X + 168,
+      INNER_X + thirdW + 9,
       624,
-      156,
+      thirdW,
       42,
       0x37474f,
       0x455a64,
       'Sound: on',
-      15,
+      13,
       () => this.send({ cmd: 'toggleMute' }),
+    );
+    this.bestiaryBtn = this.makeButton(
+      INNER_X + 2 * (thirdW + 9),
+      624,
+      thirdW,
+      42,
+      0x37474f,
+      0x455a64,
+      'Bestiary',
+      13,
+      () => this.send({ cmd: 'toggleBestiary' }),
+      'book',
     );
 
     this.add
@@ -585,22 +624,40 @@ export class HUDScene extends Phaser.Scene {
       wordWrap: { width: w },
       lineSpacing: 3 * u,
     });
+    // tap-only cancel path: Cancel button pinned bottom-right of the info
+    // slot, with the hint text centered beside it
+    const cancelW = 88 * u;
+    const cancelH = (p.compact ? 34 : 38) * u;
+    const cancelBtn = this.makeButton(
+      x0 + w - cancelW,
+      y0 + p.infoH - cancelH - 2 * u,
+      cancelW,
+      cancelH,
+      0x37474f,
+      0x455a64,
+      'Cancel',
+      Math.round(12.5 * u),
+      () => this.send({ cmd: 'deselect' }),
+    );
     const placeHint = this.add.text(
       x0,
-      y0 + p.infoH - 34 * u,
-      'Tap a grass tile to build.\nRight-click or Esc to cancel.',
+      y0 + p.infoH - cancelH / 2 - 2 * u,
+      'Tap a grass tile to build.\nRetap the card or tap Cancel.',
       {
         fontFamily: FONT,
         fontSize: `${Math.round(11.5 * u)}px`,
         color: '#5c6b8a',
         lineSpacing: 3 * u,
+        wordWrap: { width: w - cancelW - 10 * u },
       },
-    );
+    ).setOrigin(0, 0.5);
     this.placeBox = this.add.container(0, 0, [
       this.placeName,
       this.placeCost,
       this.placeDesc,
       placeHint,
+      cancelBtn.rect,
+      cancelBtn.text,
     ]);
     this.placeBox.setVisible(false);
 
@@ -711,28 +768,41 @@ export class HUDScene extends Phaser.Scene {
       Math.round(17 * u),
       () => this.send({ cmd: 'startWave' }),
     );
-    const halfW = (p.contentW - p.gap) / 2;
+    // bottom control row: speed / mute / bestiary, three even tap targets
+    const thirdW = (p.contentW - 2 * p.gap) / 3;
     this.speedBtn = this.makeButton(
       p.contentX,
       p.smY,
-      halfW,
+      thirdW,
       p.smH,
       0x37474f,
       0x455a64,
       'Speed 1x',
-      Math.round(14 * u),
+      Math.round(13 * u),
       () => this.send({ cmd: 'toggleSpeed' }),
     );
     this.muteBtn = this.makeButton(
-      p.contentX + halfW + p.gap,
+      p.contentX + thirdW + p.gap,
       p.smY,
-      halfW,
+      thirdW,
       p.smH,
       0x37474f,
       0x455a64,
       'Sound: on',
-      Math.round(14 * u),
+      Math.round(13 * u),
       () => this.send({ cmd: 'toggleMute' }),
+    );
+    this.bestiaryBtn = this.makeButton(
+      p.contentX + 2 * (thirdW + p.gap),
+      p.smY,
+      thirdW,
+      p.smH,
+      0x37474f,
+      0x455a64,
+      'Bestiary',
+      Math.round(13 * u),
+      () => this.send({ cmd: 'toggleBestiary' }),
+      'book',
     );
   }
 
@@ -855,7 +925,9 @@ export class HUDScene extends Phaser.Scene {
     const textW = x0 + panelW - 24 * u - textX;
 
     const objs: Phaser.GameObjects.GameObject[] = [
-      this.add.rectangle(W / 2, H / 2, W, H, 0x000000, 0.78),
+      // interactive dim: swallows taps so nothing behind the overlay reacts
+      // while it is open (the battle itself keeps running)
+      this.add.rectangle(W / 2, H / 2, W, H, 0x000000, 0.78).setInteractive(),
       this.add
         .rectangle(W / 2, H / 2, panelW, panelH, 0x141c2e, 0.98)
         .setStrokeStyle(2 * u, 0x2c3e5d),
@@ -887,11 +959,26 @@ export class HUDScene extends Phaser.Scene {
     addText(
       W / 2,
       y0 + 48 * u,
-      'B or Esc to close · the battle keeps running while you read',
+      '× / B / Esc closes · fight keeps running',
       11.5,
       '#8fa1c0',
       { originX: 0.5 },
     );
+
+    // visible × close button (≥44px touch target), same close path as B/Esc
+    const closeSize = 44 * u;
+    const closeBtn = this.makeButton(
+      x0 + panelW - closeSize - 10 * u,
+      y0 + 10 * u,
+      closeSize,
+      closeSize,
+      0x37474f,
+      0x455a64,
+      '×',
+      Math.round(26 * u),
+      () => this.send({ cmd: 'toggleBestiary' }),
+    );
+    objs.push(closeBtn.rect, closeBtn.text);
 
     let y = y0 + 74 * u;
     addText(x0 + 24 * u, y, 'ENEMIES', 12, '#7986cb', { bold: true });
@@ -985,13 +1072,30 @@ export class HUDScene extends Phaser.Scene {
     label: string,
     fontSize: number,
     cb: () => void,
+    iconKey?: string,
   ): ButtonRef {
     const rect = this.add
       .rectangle(x + w / 2, y + h / 2, w, h, fill)
       .setStrokeStyle(2, 0x0d1321)
       .setInteractive({ useHandCursor: true });
+
+    // optional generated-art glyph left of the label; the label centers in
+    // whatever space remains. Sizes scale with the button so the portrait
+    // supersampled layout keeps proportions.
+    let icon: Phaser.GameObjects.Image | null = null;
+    let textX = x + w / 2;
+    if (iconKey) {
+      const src = this.textures.get(iconKey).getSourceImage();
+      const box = Math.min(h - 10, h * 0.55);
+      const pad = h * 0.14;
+      icon = this.add
+        .image(x + pad + box / 2, y + h / 2, iconKey)
+        .setScale(box / Math.max(src.width, src.height));
+      textX = x + (w + pad + box) / 2;
+    }
+
     const text = this.add
-      .text(x + w / 2, y + h / 2, label, {
+      .text(textX, y + h / 2, label, {
         fontFamily: FONT,
         fontSize: `${fontSize}px`,
         fontStyle: 'bold',
@@ -1016,11 +1120,13 @@ export class HUDScene extends Phaser.Scene {
     return {
       rect,
       text,
+      icon: icon ?? undefined,
       setEnabled(v: boolean): void {
         enabled = v;
         rect.setData('disabled', !v);
         rect.setFillStyle(v ? fill : 0x263244);
         text.setAlpha(v ? 1 : 0.45);
+        icon?.setAlpha(v ? 1 : 0.45);
         if (v) rect.setFillStyle(fill);
       },
       setLabel(s: string): void {
@@ -1120,10 +1226,14 @@ export class HUDScene extends Phaser.Scene {
       this.stackText.setText(`×${s.activeWaves} WAVES LIVE · +${s.stackBonusPct}% GOLD`);
     }
 
-    // wave button
+    // wave button (and the bestiary button: hidden on the end screen, like
+    // the other in-run controls)
     const over = s.phase === 'won' || s.phase === 'lost';
     this.waveBtn.rect.setVisible(!over);
     this.waveBtn.text.setVisible(!over);
+    this.bestiaryBtn.rect.setVisible(!over);
+    this.bestiaryBtn.text.setVisible(!over);
+    this.bestiaryBtn.icon?.setVisible(!over);
     if (!over) {
       if (s.phase === 'wave') {
         // stacking: another wave can be summoned in parallel for bonus gold

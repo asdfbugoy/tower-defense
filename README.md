@@ -20,15 +20,22 @@ sound are generated at boot).
   **Endless** (waves keep coming forever — survive as long as you can and
   chase your best score).
 - Pick a tower from the build panel (or keys `1`-`4`), then click/tap a grass
-  tile to place it. Right-click or `Esc` cancels.
+  tile to place it. Cancel placement by re-tapping the selected card, the
+  panel's **Cancel** button, right-click, or `Esc`.
 - Click a built tower to open its panel: upgrade (3 levels) or sell (70% refund).
+- Every control is tappable — no keyboard required. The bottom row of the
+  build panel holds **Speed**, **Sound**, and a **Bestiary** button (book
+  icon) that opens the enemy info overlay by tap; the overlay has its own
+  **×** close button. Works in both the landscape and the adaptive portrait
+  layout.
 - `Space` starts the next wave, `F` toggles 2x speed, `M` mutes, `U` upgrades the
   selected tower (same as its panel's upgrade button), and `S` sells it (same
   70% refund as the panel's sell button). With nothing selected, `U`/`S` do nothing.
-- `B` opens the **bestiary**: every enemy in the game — the base types plus the
-  Swift/Bulwark/Splitter mutant variants — with its stats (HP, speed, armor,
-  gold reward) and a one-line behavior note. It never pauses the fight; press
-  `B` or `Esc` to close it.
+- `B` opens the **bestiary** (the HUD's Bestiary button does the same): every
+  enemy in the game — the base types plus the Swift/Bulwark/Splitter mutant
+  variants — with its stats (HP, speed, armor, gold reward) and a one-line
+  behavior note. It never pauses the fight; close it with the **×** button,
+  `B`, or `Esc`.
 - **Stacked waves**: while a wave is still live (spawning or enemies still on
   the field), the start-wave control can be triggered again — the button now
   reads "Stack Wave" and `Space` works too — summoning the next wave in

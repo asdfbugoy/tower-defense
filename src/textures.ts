@@ -71,6 +71,35 @@ export function buildTextures(scene: Phaser.Scene): void {
     g.fillTriangle(5, 3, 16, 6.5, 5, 10);
   });
 
+  tex('book', 24, 22, () => {
+    // open book / field-guide glyph for the bestiary button
+    g.fillStyle(0x4e342e, 1);
+    g.fillRoundedRect(0.5, 2.5, 23, 18, 3);
+    // pages
+    g.fillStyle(0xfff3e0, 1);
+    g.fillRoundedRect(2.5, 4.5, 9, 14, 2);
+    g.fillRoundedRect(12.5, 4.5, 9, 14, 2);
+    // spine
+    g.fillStyle(0x3e2723, 1);
+    g.fillRect(11.4, 4.5, 1.2, 14);
+    // text lines
+    g.lineStyle(1, 0xbcaaa4, 1);
+    g.beginPath();
+    g.moveTo(4.5, 8);
+    g.lineTo(9.5, 8);
+    g.moveTo(4.5, 11);
+    g.lineTo(9.5, 11);
+    g.moveTo(4.5, 14);
+    g.lineTo(9.5, 14);
+    g.moveTo(14.5, 8);
+    g.lineTo(19.5, 8);
+    g.moveTo(14.5, 11);
+    g.lineTo(19.5, 11);
+    g.moveTo(14.5, 14);
+    g.lineTo(19.5, 14);
+    g.strokePath();
+  });
+
   tex('star', 22, 22, () => {
     const pts: Array<{ x: number; y: number }> = [];
     for (let i = 0; i < 10; i++) {

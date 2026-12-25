@@ -119,6 +119,7 @@ export type HudCommand =
   | { cmd: 'startWave' }
   | { cmd: 'toggleSpeed' }
   | { cmd: 'toggleMute' }
+  | { cmd: 'toggleBestiary' }
   | { cmd: 'restart' }
   | { cmd: 'menu' };
 

@@ -458,6 +458,9 @@ export class GameScene extends Phaser.Scene {
       case 'toggleMute':
         this.toggleMute();
         break;
+      case 'toggleBestiary':
+        this.toggleBestiary();
+        break;
       case 'restart':
         // keep the HUD scene alive across the restart; the fresh Game scene
         // re-emits full state, and stopping/restarting it here races with
