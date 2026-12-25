@@ -84,6 +84,47 @@ export function buildTextures(scene: Phaser.Scene): void {
     g.strokePoints(pts, true);
   });
 
+  // ---- mutant badges (float above mutated enemies) --------------------------
+  // Each badge is drawn dark-underlay + bright fill so it reads on any terrain.
+
+  tex('badge-swift', 20, 14, () => {
+    // dark backing
+    g.fillStyle(0x2a0a33, 0.95);
+    g.fillTriangle(0.5, 0, 10.5, 7, 0.5, 14);
+    g.fillTriangle(8.5, 0, 18.5, 7, 8.5, 14);
+    // twin speed chevrons
+    g.fillStyle(0xe040fb, 1);
+    g.fillTriangle(2.5, 2, 9, 7, 2.5, 12);
+    g.fillTriangle(10.5, 2, 17, 7, 10.5, 12);
+  });
+
+  tex('badge-bulwark', 16, 16, () => {
+    // dark backing
+    g.fillStyle(0x2b1d05, 0.95);
+    g.fillRoundedRect(0.5, 0, 15, 10, 4);
+    g.fillTriangle(0.5, 8, 15.5, 8, 8, 15.8);
+    // amber shield
+    g.fillStyle(0xffab00, 1);
+    g.fillRoundedRect(2, 1.5, 12, 8, 3);
+    g.fillTriangle(2, 8, 14, 8, 8, 14.5);
+    // highlight stripe
+    g.fillStyle(0xffd54f, 1);
+    g.fillRect(6.9, 3, 2.2, 7.5);
+  });
+
+  tex('badge-splitter', 22, 16, () => {
+    // dark backing
+    g.fillStyle(0x062a33, 0.95);
+    g.fillCircle(6.5, 8, 6);
+    g.fillCircle(16, 4, 4.4);
+    g.fillCircle(16, 12, 4.4);
+    // cyan cell splitting into two daughter cells
+    g.fillStyle(0x00e5ff, 1);
+    g.fillCircle(6.5, 8, 4.5);
+    g.fillCircle(16, 4, 2.8);
+    g.fillCircle(16, 12, 2.8);
+  });
+
   // ---- enemies --------------------------------------------------------------
 
   tex('enemy-normal', 34, 34, () => {

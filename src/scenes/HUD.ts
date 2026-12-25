@@ -3,6 +3,7 @@ import { sfx } from '../audio';
 import {
   GAME_H,
   GAME_W,
+  MUTANTS,
   PANEL_X,
   START_GOLD,
   TOWERS,
@@ -54,6 +55,10 @@ export class HUDScene extends Phaser.Scene {
   private placeName!: Phaser.GameObjects.Text;
   private placeCost!: Phaser.GameObjects.Text;
   private placeDesc!: Phaser.GameObjects.Text;
+
+  private intelBox!: Phaser.GameObjects.Container;
+  private intelHead!: Phaser.GameObjects.Text;
+  private intelBody!: Phaser.GameObjects.Text;
 
   private towerBox!: Phaser.GameObjects.Container;
   private towerTitle!: Phaser.GameObjects.Text;
@@ -340,6 +345,22 @@ export class HUDScene extends Phaser.Scene {
       this.sellBtn.text,
     ]);
     this.towerBox.setVisible(false);
+
+    // mutant intel readout: which mutants the upcoming wave holds (build phase)
+    this.intelHead = this.add.text(INNER_X, y0 + 130, 'MUTANT INTEL', {
+      fontFamily: FONT,
+      fontSize: '11px',
+      fontStyle: 'bold',
+      color: '#ce93d8',
+    });
+    this.intelBody = this.add.text(INNER_X, y0 + 146, '', {
+      fontFamily: FONT,
+      fontSize: '13px',
+      color: '#b0bec5',
+      wordWrap: { width: INNER_W },
+    });
+    this.intelBox = this.add.container(0, 0, [this.intelHead, this.intelBody]);
+    this.intelBox.setVisible(false);
   }
 
   private buildControls(): void {
@@ -617,6 +638,23 @@ export class HUDScene extends Phaser.Scene {
       this.sellBtn.text,
     ]);
     this.towerBox.setVisible(false);
+
+    // mutant intel readout: one compact line pinned to the bottom of the slot
+    this.intelBody = this.add.text(
+      x0 + w / 2,
+      y0 + p.infoH - 4 * u,
+      '',
+      {
+        fontFamily: FONT,
+        fontSize: `${Math.round(11.5 * u)}px`,
+        fontStyle: 'bold',
+        color: '#b0bec5',
+        align: 'center',
+        wordWrap: { width: w },
+      },
+    ).setOrigin(0.5, 1);
+    this.intelBox = this.add.container(0, 0, [this.intelBody]);
+    this.intelBox.setVisible(false);
   }
 
   private buildPortraitControls(): void {
@@ -846,6 +884,17 @@ export class HUDScene extends Phaser.Scene {
     this.hintBox.setVisible(!placing && !hasSel);
     this.placeBox.setVisible(placing);
     this.towerBox.setVisible(hasSel);
+
+    // mutant intel readout (build phase, shown while the info area is idle)
+    const showIntel =
+      !placing && !hasSel && s.phase === 'build' && s.nextMutants.length > 0;
+    this.intelBox.setVisible(showIntel);
+    if (showIntel) {
+      const parts = s.nextMutants.map((m) => `${MUTANTS[m.kind].name} ×${m.count}`);
+      this.intelBody.setText(
+        this.portrait ? `MUTANT INTEL: ${parts.join(' · ')}` : parts.join('  ·  '),
+      );
+    }
 
     if (placing && s.placing) {
       const def = TOWERS[s.placing];

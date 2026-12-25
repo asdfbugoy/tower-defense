@@ -2,6 +2,17 @@ export type TowerType = 'arrow' | 'cannon' | 'frost' | 'sniper';
 export type EnemyType = 'normal' | 'fast' | 'tank' | 'flying' | 'boss';
 export type Phase = 'build' | 'wave' | 'won' | 'lost';
 
+/** Mutant Invaders: enemy mutation kinds. A mutant keeps its base enemy type
+ *  but gains a mutation (tint + badge): Swift = faster/fragile,
+ *  Bulwark = slower/heavy armor, Splitter = splits into two copies on death. */
+export type MutantKind = 'swift' | 'bulwark' | 'splitter';
+
+/** One line of the pre-wave mutant intel readout: how many of a kind a wave holds. */
+export interface MutantIntel {
+  kind: MutantKind;
+  count: number;
+}
+
 /** Campaign = fixed 20-wave table with a win condition.
  *  Endless = procedurally generated waves with unbounded scaling, no win state. */
 export type GameMode = 'campaign' | 'endless';
@@ -82,6 +93,8 @@ export interface HudState {
   /** true when the just-finished endless run beat the persisted best */
   newBest: boolean;
   phase: Phase;
+  /** mutant kinds (with counts) queued for the upcoming wave; build-phase intel */
+  nextMutants: MutantIntel[];
   /** seconds until auto-start of next wave; null = waiting for player */
   countdown: number | null;
   speed: number;

@@ -9,6 +9,7 @@ import {
   GAME_W,
   INTERMISSION,
   MAX_LIVES,
+  MUTANTS,
   PANEL_X,
   ROWS,
   START_GOLD,
@@ -24,6 +25,7 @@ import {
   speedScale,
   towerStats,
   waveBonus,
+  waveMutantIntel,
   type SpawnItem,
 } from '../balance';
 import { loadEndlessBest, recordEndlessRun, type EndlessBest } from '../records';
@@ -36,6 +38,8 @@ import {
   type GameMode,
   type HudCommand,
   type HudState,
+  type MutantIntel,
+  type MutantKind,
   type Phase,
   type SelectedTowerInfo,
   type TowerType,
@@ -44,6 +48,10 @@ import {
 interface Enemy {
   id: number;
   type: EnemyType;
+  /** mutation kind, or null for a base enemy */
+  mutant: MutantKind | null;
+  /** splitter generation: 0 = spawned from the queue, 1 = split child (children never split) */
+  gen: number;
   hp: number;
   maxHp: number;
   armor: number;
@@ -65,6 +73,10 @@ interface Enemy {
   bob: number;
   sprite: Phaser.GameObjects.Image;
   shadow: Phaser.GameObjects.Image | null;
+  /** floating badge marking the mutation (mutants only) */
+  badge: Phaser.GameObjects.Image | null;
+  /** colored glow ring under the sprite so the mutation tint reads on any base */
+  aura: Phaser.GameObjects.Image | null;
   dead: boolean;
 }
 
@@ -144,6 +156,7 @@ export class GameScene extends Phaser.Scene {
   private waveTime = 0;
   private nextId = 1;
   private hudAccum = 0;
+  private intelCache: { key: string; value: MutantIntel[] } | null = null;
 
   private barGfx!: Phaser.GameObjects.Graphics;
   private overlayGfx!: Phaser.GameObjects.Graphics;
@@ -182,6 +195,7 @@ export class GameScene extends Phaser.Scene {
     this.towerGrid.clear();
     this.spawnQueue = [];
     this.waveTime = 0;
+    this.intelCache = null;
     this.time.timeScale = 1;
     this.tweens.timeScale = 1;
 
@@ -633,7 +647,8 @@ export class GameScene extends Phaser.Scene {
     this.autoCountdown = null;
     this.spawnQueue = buildWaveQueue(this.wave, this.mode);
     sfx.waveStart();
-    this.banner(`WAVE ${this.wave}`);
+    const mutants = this.spawnQueue.some((item) => item.mutant !== null);
+    this.banner(mutants ? `WAVE ${this.wave} · MUTANTS` : `WAVE ${this.wave}`);
     this.emitHud();
   }
 
@@ -675,27 +690,25 @@ export class GameScene extends Phaser.Scene {
     this.emitHud();
   }
 
-  private spawnEnemy(type: EnemyType): void {
+  private spawnEnemy(type: EnemyType, mutant: MutantKind | null = null): void {
     const def = ENEMIES[type];
-    const hp = Math.round(def.hp * hpScale(this.wave));
-    const speed = this.mode === 'endless' ? def.speed * speedScale(this.wave) : def.speed;
+    const mul = mutant ? MUTANTS[mutant] : null;
+    const hp = Math.round(def.hp * (mul ? mul.hpMul : 1) * hpScale(this.wave));
+    const speed =
+      def.speed *
+      (mul ? mul.speedMul : 1) *
+      (this.mode === 'endless' ? speedScale(this.wave) : 1);
     const start = this.points[0];
-    const sprite = this.add.image(start.x, start.y, def.texture).setDepth(DEPTH.enemy);
-    sprite.setScale(def.scale);
-    let shadow: Phaser.GameObjects.Image | null = null;
-    if (def.flying) {
-      shadow = this.add.image(start.x, start.y + 14, 'shadow').setDepth(DEPTH.shadow);
-    }
-    this.enemies.push({
-      id: this.nextId++,
+    this.addEnemy({
       type,
+      mutant,
+      gen: 0,
       hp,
-      maxHp: hp,
-      armor: def.armor,
       speed,
       gold: def.gold,
       score: def.score,
       livesCost: def.livesCost,
+      armor: def.armor + (mul ? mul.armorAdd : 0),
       flying: !!def.flying,
       radius: def.radius,
       color: def.color,
@@ -704,14 +717,113 @@ export class GameScene extends Phaser.Scene {
       y: start.y,
       wp: 1,
       dist: 0,
+    });
+  }
+
+  /** A dead splitter bursts into two smaller, weakened copies of itself.
+   *  Copies never split again (gen 1), keeping the recursion bounded. */
+  private spawnSplitChildren(e: Enemy): void {
+    const def = ENEMIES[e.type];
+    const { splitHpFrac, splitScale } = MUTANTS.splitter;
+    for (let i = 0; i < 2; i++) {
+      this.addEnemy({
+        type: e.type,
+        mutant: 'splitter',
+        gen: 1,
+        hp: Math.max(1, Math.round(e.maxHp * splitHpFrac)),
+        speed: e.speed * 0.9,
+        gold: Math.max(1, Math.round(e.gold * 0.3)),
+        score: Math.max(1, Math.round(e.score * 0.3)),
+        livesCost: e.type === 'boss' ? 2 : 1,
+        armor: e.armor,
+        flying: e.flying,
+        radius: Math.max(8, Math.round(e.radius * splitScale)),
+        color: def.color,
+        scale: e.scale * splitScale,
+        x: e.x + (i === 0 ? -10 : 10),
+        y: e.y,
+        wp: e.wp,
+        dist: e.dist,
+      });
+    }
+  }
+
+  /** Create an enemy's display objects (sprite, shadow, mutant badge/aura)
+   *  and register it in the live list. */
+  private addEnemy(init: {
+    type: EnemyType;
+    mutant: MutantKind | null;
+    gen: number;
+    hp: number;
+    speed: number;
+    gold: number;
+    score: number;
+    livesCost: number;
+    armor: number;
+    flying: boolean;
+    radius: number;
+    color: number;
+    scale: number;
+    x: number;
+    y: number;
+    wp: number;
+    dist: number;
+  }): Enemy {
+    const def = ENEMIES[init.type];
+    const sprite = this.add.image(init.x, init.y, def.texture).setDepth(DEPTH.enemy);
+    sprite.setScale(init.scale);
+    if (init.mutant) sprite.setTint(MUTANTS[init.mutant].tint);
+    let shadow: Phaser.GameObjects.Image | null = null;
+    if (init.flying) {
+      shadow = this.add.image(init.x, init.y + 14, 'shadow').setDepth(DEPTH.shadow);
+    }
+    // the badge is always visible, so every mutant is instantly identifiable
+    let badge: Phaser.GameObjects.Image | null = null;
+    let aura: Phaser.GameObjects.Image | null = null;
+    if (init.mutant) {
+      badge = this.add
+        .image(init.x, init.y - init.radius - 22, `badge-${init.mutant}`)
+        .setDepth(DEPTH.bars + 1)
+        .setScale(Math.max(0.75, init.scale));
+      aura = this.add
+        .image(init.x, init.y, 'ring')
+        .setTint(MUTANTS[init.mutant].tint)
+        .setAlpha(0.55)
+        .setScale((init.radius + 5) / 27)
+        .setDepth(DEPTH.enemy - 1);
+    }
+    const e: Enemy = {
+      id: this.nextId++,
+      type: init.type,
+      mutant: init.mutant,
+      gen: init.gen,
+      hp: init.hp,
+      maxHp: init.hp,
+      armor: init.armor,
+      speed: init.speed,
+      gold: init.gold,
+      score: init.score,
+      livesCost: init.livesCost,
+      flying: init.flying,
+      radius: init.radius,
+      color: init.color,
+      scale: init.scale,
+      x: init.x,
+      y: init.y,
+      wp: init.wp,
+      dist: init.dist,
       slowUntil: 0,
       slowPct: 0,
       flashUntil: 0,
       bob: Math.random() * Math.PI * 2,
       sprite,
       shadow,
+      badge,
+      aura,
       dead: false,
-    });
+    };
+    this.enemies.push(e);
+    return e;
   }
 
   // ---- combat ----------------------------------------------------------------
@@ -809,10 +921,15 @@ export class GameScene extends Phaser.Scene {
     sfx.death();
     sfx.coin();
     this.floatText(e.x, e.y - e.radius - 6, `+${e.gold}`, '#ffd54f');
-    this.burst(e.x, e.y, e.color, e.type === 'boss' ? 26 : 10, e.type === 'boss' ? 170 : 100);
-    if (e.type === 'boss') {
+    const fxColor = e.mutant ? MUTANTS[e.mutant].tint : e.color;
+    const bigBoss = e.type === 'boss' && e.gen === 0;
+    this.burst(e.x, e.y, fxColor, bigBoss ? 26 : 10, bigBoss ? 170 : 100);
+    if (bigBoss) {
       this.ringFx(e.x, e.y, 0xff7043, 90);
       this.cameras.main.shake(160, 0.006);
+    }
+    if (e.mutant === 'splitter' && e.gen === 0) {
+      this.spawnSplitChildren(e);
     }
     this.removeEnemy(e);
     this.emitHud();
@@ -834,6 +951,8 @@ export class GameScene extends Phaser.Scene {
   private removeEnemy(e: Enemy): void {
     e.sprite.destroy();
     e.shadow?.destroy();
+    e.badge?.destroy();
+    e.aura?.destroy();
     this.enemies = this.enemies.filter((x) => x !== e);
   }
 
@@ -1017,6 +1136,20 @@ export class GameScene extends Phaser.Scene {
 
   // ---- HUD sync ------------------------------------------------------------------------
 
+  /** Mutant kinds queued for the upcoming wave (build-phase intel). The spawn
+   *  queue is deterministic, so this is cached per (mode, wave, phase). */
+  private nextWaveIntel(): MutantIntel[] {
+    const key = `${this.mode}:${this.wave}:${this.phase}`;
+    if (this.intelCache && this.intelCache.key === key) return this.intelCache.value;
+    const next = this.wave + 1;
+    let value: MutantIntel[] = [];
+    if (this.phase === 'build' && (this.mode === 'endless' || next <= TOTAL_WAVES)) {
+      value = waveMutantIntel(next, this.mode);
+    }
+    this.intelCache = { key, value };
+    return value;
+  }
+
   private emitHud(): void {
     const state: HudState = {
       gold: this.gold,
@@ -1029,6 +1162,7 @@ export class GameScene extends Phaser.Scene {
       best: this.best,
       newBest: this.newBest,
       phase: this.phase,
+      nextMutants: this.nextWaveIntel(),
       countdown: this.autoCountdown === null ? null : Math.ceil(this.autoCountdown),
       speed: this.speed,
       muted: this.muted,
@@ -1069,7 +1203,7 @@ export class GameScene extends Phaser.Scene {
       this.waveTime += dt;
       while (this.spawnQueue.length > 0 && this.spawnQueue[0].t <= this.waveTime) {
         const item = this.spawnQueue.shift()!;
-        this.spawnEnemy(item.type);
+        this.spawnEnemy(item.type, item.mutant);
       }
     }
 
@@ -1123,11 +1257,16 @@ export class GameScene extends Phaser.Scene {
       e.sprite.setPosition(e.x, drawY);
       if (now < e.flashUntil) {
         e.sprite.setTintFill(0xffffff);
+      } else if (e.mutant) {
+        // mutant identity wins over the frost-slow tint: always identifiable
+        e.sprite.setTint(MUTANTS[e.mutant].tint);
       } else if (slowed) {
         e.sprite.setTint(0x90caf9);
       } else {
         e.sprite.clearTint();
       }
+      if (e.badge) e.badge.setPosition(e.x, drawY - e.radius - 22);
+      if (e.aura) e.aura.setPosition(e.x, drawY);
     }
   }
 

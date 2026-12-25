@@ -24,6 +24,14 @@ sound are generated at boot).
 - Click a built tower to open its panel: upgrade (3 levels) or sell (70% refund).
 - `Space` starts the next wave, `F` toggles 2x speed, `M` mutes.
 - Campaign: survive all 20 waves. Bosses arrive on waves 10, 15 and 20.
+- **Mutant Invaders**: some enemies arrive mutated — **Swift** (magenta,
+  much faster but fragile), **Bulwark** (amber, slow and heavily armored) or
+  **Splitter** (cyan, bursts into two smaller weakened copies on death).
+  Every mutant is instantly identifiable by its tint and the badge floating
+  above it. In Endless, mutants start joining from wave 5 and their share
+  grows with the wave; in Campaign, only the boss waves (10, 15, 20) spawn
+  mutants and the bosses themselves arrive mutated. Before you start a wave,
+  the HUD shows mutant intel for the one coming next.
 - Endless: enemy HP, speed and counts keep scaling without a cap and bosses
   keep coming. The HUD shows your wave, score and persisted best record
   (stored locally in your browser); the game-over screen compares your run
@@ -41,4 +49,5 @@ sound are generated at boot).
 ## Enemies
 
 Grunts, fast Sprites, armored Juggernauts, flying Shriekers (cannons can't
-touch them), and Warlord bosses.
+touch them), and Warlord bosses. On mutant waves, any of these can arrive as
+a Swift, Bulwark or Splitter variant.

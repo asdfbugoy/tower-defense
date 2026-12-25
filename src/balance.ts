@@ -1,4 +1,12 @@
-import type { EnemyDef, EnemyType, GameMode, TowerDef, TowerType } from './types';
+import type {
+  EnemyDef,
+  EnemyType,
+  GameMode,
+  MutantIntel,
+  MutantKind,
+  TowerDef,
+  TowerType,
+} from './types';
 
 // ---- board geometry --------------------------------------------------------
 
@@ -221,6 +229,127 @@ export function waveBonus(wave: number): number {
   return 20 + wave * 2;
 }
 
+// ---- mutant invaders ---------------------------------------------------------
+
+export interface MutantDef {
+  kind: MutantKind;
+  name: string;
+  desc: string;
+  /** sprite tint applied to every mutant of this kind */
+  tint: number;
+  hpMul: number;
+  speedMul: number;
+  /** flat armor added on top of the base enemy's armor */
+  armorAdd: number;
+  /** splitter: fraction of the dead splitter's max hp per child */
+  splitHpFrac: number;
+  /** splitter: scale factor of the children */
+  splitScale: number;
+}
+
+export const MUTANT_ORDER: MutantKind[] = ['swift', 'bulwark', 'splitter'];
+
+export const MUTANTS: Record<MutantKind, MutantDef> = {
+  swift: {
+    kind: 'swift',
+    name: 'Swift',
+    desc: 'Much faster, but fragile',
+    tint: 0xe040fb,
+    hpMul: 0.7,
+    speedMul: 1.45,
+    armorAdd: 0,
+    splitHpFrac: 0,
+    splitScale: 1,
+  },
+  bulwark: {
+    kind: 'bulwark',
+    name: 'Bulwark',
+    desc: 'Slow, heavily armored',
+    tint: 0xffab00,
+    hpMul: 1,
+    speedMul: 0.72,
+    armorAdd: 6,
+    splitHpFrac: 0,
+    splitScale: 1,
+  },
+  splitter: {
+    kind: 'splitter',
+    name: 'Splitter',
+    desc: 'Splits into two weakened copies on death',
+    tint: 0x00e5ff,
+    hpMul: 0.75,
+    speedMul: 1,
+    armorAdd: 0,
+    splitHpFrac: 0.3,
+    splitScale: 0.6,
+  },
+};
+
+/** Endless-mode chance that any given spawn of a wave is a mutant.
+ *  Mutants start joining at wave 5; the share grows with the wave number
+ *  (capped so late waves stay playable). */
+export function mutantChance(wave: number): number {
+  if (wave < 5) return 0;
+  return Math.min(0.45, 0.06 + (wave - 5) * 0.02);
+}
+
+/** Deterministic 32-bit hash of two integers -> float in [0, 1).
+ *  Mutations are pure functions of (wave, spawn index), so the next-wave intel
+ *  readout always predicts the wave exactly. */
+function hash01(a: number, b: number): number {
+  let h = (Math.imul(a, 374761393) + Math.imul(b, 668265263)) | 0;
+  h = Math.imul(h ^ (h >>> 13), 1274126177);
+  h ^= h >>> 16;
+  return (h >>> 0) / 4294967296;
+}
+
+/** Decide the mutation (if any) for the spawn at `index` of a wave.
+ *  Campaign: only boss waves (those whose table row has bosses: 10, 15, 20)
+ *  spawn mutants, and only the bosses themselves arrive mutated.
+ *  Endless: every spawn rolls against `mutantChance` from wave 5 on. */
+export function mutantForSpawn(
+  wave: number,
+  mode: GameMode,
+  index: number,
+  type: EnemyType,
+): MutantKind | null {
+  if (mode === 'campaign') {
+    const entries = WAVES[wave - 1];
+    if (!entries || !entries.some((e) => e.type === 'boss')) return null;
+    if (type !== 'boss') return null;
+    const i = Math.floor(hash01(wave * 31 + 7, index * 13 + 1) * MUTANT_ORDER.length);
+    return MUTANT_ORDER[i];
+  }
+  const chance = mutantChance(wave);
+  if (chance <= 0) return null;
+  if (hash01(wave * 17 + 3, index * 29 + 5) >= chance) return null;
+  const i = Math.floor(hash01(wave * 41 + 11, index * 37 + 7) * MUTANT_ORDER.length);
+  return MUTANT_ORDER[i];
+}
+
+/** Stamp the pre-rolled mutation onto every spawn of a built queue.
+ *  Called after the queue is time-sorted so indices (and therefore the intel
+ *  readout) stay stable. */
+function assignMutants(wave: number, mode: GameMode, queue: SpawnItem[]): void {
+  queue.forEach((item, i) => {
+    item.mutant = mutantForSpawn(wave, mode, i, item.type);
+  });
+}
+
+/** Aggregate the mutants queued for a wave, for the pre-wave HUD intel. */
+export function waveMutantIntel(wave: number, mode: GameMode): MutantIntel[] {
+  if (mode === 'campaign' && (wave < 1 || wave > TOTAL_WAVES)) return [];
+  const queue = buildWaveQueue(wave, mode);
+  const counts = new Map<MutantKind, number>();
+  for (const item of queue) {
+    if (item.mutant) counts.set(item.mutant, (counts.get(item.mutant) ?? 0) + 1);
+  }
+  return MUTANT_ORDER.filter((k) => counts.has(k)).map((k) => ({
+    kind: k,
+    count: counts.get(k) as number,
+  }));
+}
+
 // ---- waves -----------------------------------------------------------------
 
 export interface WaveEntry {
@@ -323,6 +452,8 @@ export const TOTAL_WAVES = WAVES.length;
 export interface SpawnItem {
   t: number;
   type: EnemyType;
+  /** pre-rolled mutation for this spawn (null = base enemy); set by the queue builders */
+  mutant: MutantKind | null;
 }
 
 /** Build the timed spawn queue for a wave (1-based wave number). */
@@ -337,10 +468,11 @@ export function buildCampaignWaveQueue(wave: number): SpawnItem[] {
   for (const e of entries) {
     const delay = e.delay ?? 0;
     for (let i = 0; i < e.count; i++) {
-      queue.push({ t: delay + i * e.gap, type: e.type });
+      queue.push({ t: delay + i * e.gap, type: e.type, mutant: null });
     }
   }
   queue.sort((a, b) => a.t - b.t);
+  assignMutants(wave, 'campaign', queue);
   return queue;
 }
 
@@ -358,16 +490,24 @@ export function buildEndlessWaveQueue(wave: number): SpawnItem[] {
     const gap = Math.max(0.22, e.gap * gapScale);
     const delay = e.delay ?? 0;
     for (let i = 0; i < count; i++) {
-      queue.push({ t: delay + i * gap, type: e.type });
+      queue.push({ t: delay + i * gap, type: e.type, mutant: null });
     }
   }
   // extra bosses every 5th wave past the campaign, thickening over time
   if (wave > TOTAL_WAVES && wave % 5 === 0) {
     const extra = 1 + Math.floor((wave - TOTAL_WAVES) / 20);
     for (let i = 0; i < extra; i++) {
-      queue.push({ t: 2 + i * 6, type: 'boss' });
+      queue.push({ t: 2 + i * 6, type: 'boss', mutant: null });
     }
   }
   queue.sort((a, b) => a.t - b.t);
+  assignMutants(wave, 'endless', queue);
+  // introduction floor: from wave 5 on, every endless wave carries at least
+  // one mutant, so the feature is never silent on its own introduction wave
+  if (wave >= 5 && !queue.some((item) => item.mutant)) {
+    const idx = Math.floor(hash01(wave * 13 + 1, 777) * queue.length);
+    const kind = MUTANT_ORDER[Math.floor(hash01(wave * 29 + 5, 888) * MUTANT_ORDER.length)];
+    queue[idx].mutant = kind;
+  }
   return queue;
 }
