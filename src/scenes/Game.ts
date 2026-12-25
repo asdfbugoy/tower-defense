@@ -305,6 +305,9 @@ export class GameScene extends Phaser.Scene {
       kb.on('keydown-M', () => this.toggleMute());
       kb.on('keydown-U', () => this.upgradeSelected());
       kb.on('keydown-S', () => this.sellSelected());
+      // E mirrors the panel's Fuse button; a silent no-op unless the selected
+      // tower is max level with a valid partner (see enterFusion).
+      kb.on('keydown-E', () => this.enterFusion(true));
       kb.on('keydown-B', () => this.toggleBestiary());
       kb.on('keydown-P', () => this.togglePause());
     }
@@ -749,14 +752,20 @@ export class GameScene extends Phaser.Scene {
 
   /** Panel-driven fusion flow step 1: a maxed tower is chosen as the fusion
    *  source; the player then taps a second maxed tower of the same type. */
-  private enterFusion(): void {
+  /**
+   * Enter fusion mode for the selected tower. `viaKey` is the E shortcut:
+   * with no valid partner the key path stays completely silent, while the
+   * panel Fuse button keeps its deny feedback (it is only enabled when a
+   * partner exists, so the deny never fires in normal button use).
+   */
+  private enterFusion(viaKey = false): void {
     if (this.paused) return;
     const t = this.selectedTower;
     if (!t || isEvolved(t.type)) return;
     const maxLevel = TOWERS[t.type as TowerType].levels.length;
     if (t.level < maxLevel) return;
     if (!this.hasFusePair(t)) {
-      sfx.deny();
+      if (!viaKey) sfx.deny();
       return;
     }
     this.fusionSource = t;

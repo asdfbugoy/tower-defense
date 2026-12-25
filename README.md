@@ -50,7 +50,9 @@ sound are generated at boot).
   fight; close it with the **×** button, `B`, or `Esc`.
 - **Tower fusion (endgame evolutions)**: two max-level (Lv3) towers of the
   *same type* can fuse into an evolved fourth form. Tap a maxed tower, tap
-  **Fuse** in its panel, then tap a second maxed tower of the same type
+  **Fuse** in its panel (or press `E` — same thing, and a silent no-op when
+  the selected tower can't fuse), then tap a second maxed tower of the same
+  type
   (highlighted on the board): the evolution rises at the second tower's
   position and the first tower's tile is freed. Fusion charges a gold cost —
   Archer→**Storm Bow** 220g, Cannon→**Demolisher** 320g, Frost→**Glacial
