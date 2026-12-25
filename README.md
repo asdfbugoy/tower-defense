@@ -46,8 +46,37 @@ sound are generated at boot).
 - `B` opens the **bestiary** (the HUD's Bestiary button does the same): every
   enemy in the game — the base types plus the Swift/Bulwark/Splitter mutant
   variants — with its stats (HP, speed, armor, gold reward) and a one-line
-  behavior note. It never pauses the fight; close it with the **×** button,
-  `B`, or `Esc`.
+  behavior note, plus the **Evolutions** section below. It never pauses the
+  fight; close it with the **×** button, `B`, or `Esc`.
+- **Tower fusion (endgame evolutions)**: two max-level (Lv3) towers of the
+  *same type* can fuse into an evolved fourth form. Tap a maxed tower, tap
+  **Fuse** in its panel, then tap a second maxed tower of the same type
+  (highlighted on the board): the evolution rises at the second tower's
+  position and the first tower's tile is freed. Fusion charges a gold cost —
+  Archer→**Storm Bow** 220g, Cannon→**Demolisher** 320g, Frost→**Glacial
+  Prison** 280g, Sniper→**Railgun** 380g — a real late-game sink on top of the
+  two maxed towers it consumes. Evolved forms are single level-4 shapes with
+  no further upgrades: Storm Bow's arrows pierce 3 enemies, Demolisher's
+  cluster shells scatter 4 bomblets over a bigger blast, Glacial Prison
+  freezes everything in range solid for 1.2s every 6s, and Railgun's beam
+  damages everything along its line. Works in Campaign and Endless; the
+  bestiary marks an evolution discovered the first time you fuse it, and that
+  discovery persists between runs.
+- **Active abilities**: the ability bar under the Start Wave button holds
+  three tappable spells, available from run start and frozen by pause like
+  everything else. Each use costs gold *and* starts a per-ability cooldown
+  (shown as a draining overlay with the seconds left). **Meteor** (70g, 20s
+  cooldown): tap to enter aiming mode, then tap the board to call down
+  wave-scaled area damage (`80 + 8 × wave`, radius 110px, hits flyers too);
+  re-tap the button, tap Cancel-side controls, or press `Esc` to cancel the
+  aim. **Glacial Call** (55g, 30s cooldown): every enemy on the field is
+  slowed 80% for 4s. **Overcharge** (80g, 40s cooldown): all towers fire at
+  double speed for 6s.
+- **Records**: the game persists your personal bests in the browser — best
+  wave and score (Endless), deepest wave stack and most evolutions fused in a
+  single run (both modes) — plus which evolutions you have discovered. The
+  menu shows them; a run that beats a personal best celebrates with a
+  generated confetti fanfare and a "NEW RECORD!" line on the end screen.
 - **Stacked waves**: while a wave is still live (spawning or enemies still on
   the field), the start-wave control can be triggered again — the button now
   reads "Stack Wave" and `Space` works too — summoning the next wave in
@@ -79,6 +108,15 @@ sound are generated at boot).
 | Cannon | Splash damage, cannot hit flyers          |
 | Frost  | Slows enemies                             |
 | Sniper | Extreme range, heavy single hits          |
+
+## Evolutions (tower fusion)
+
+| Evolved form   | From      | Behavior                                  | Fusion cost |
+| -------------- | --------- | ----------------------------------------- | ----------- |
+| Storm Bow      | Archer    | Arrows pierce through up to 3 enemies     | 220g        |
+| Demolisher     | Cannon    | Cluster shells: big blast + 4 bomblets    | 320g        |
+| Glacial Prison | Frost     | Full freeze in range (1.2s) every 6s      | 280g        |
+| Railgun        | Sniper    | Piercing beam hits everything along it    | 380g        |
 
 ## Enemies
 

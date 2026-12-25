@@ -1,8 +1,12 @@
 import Phaser from 'phaser';
 import { sfx } from '../audio';
 import {
+  ABILITIES,
+  ABILITY_ORDER,
   ENEMIES,
   ENEMY_ORDER,
+  EVOLVED,
+  EVOLVED_ORDER,
   GAME_H,
   GAME_W,
   MUTANTS,
@@ -17,6 +21,7 @@ import {
   HUD_CMD_EVENT,
   HUD_NEED_STATE_EVENT,
   HUD_STATE_EVENT,
+  type AbilityKey,
   type HudCommand,
   type HudState,
   type TowerType,
@@ -44,6 +49,31 @@ interface CardRef {
   name: Phaser.GameObjects.Text;
   cost: Phaser.GameObjects.Text;
   hotkey: Phaser.GameObjects.Text;
+}
+
+/** One ability-bar button: icon + name + cost, with a cooldown overlay. */
+interface AbilityRef {
+  key: AbilityKey;
+  bg: Phaser.GameObjects.Rectangle;
+  icon: Phaser.GameObjects.Image;
+  name: Phaser.GameObjects.Text;
+  cost: Phaser.GameObjects.Text;
+  cdRect: Phaser.GameObjects.Rectangle;
+  cdText: Phaser.GameObjects.Text;
+  fullW: number;
+  fullH: number;
+  cx: number;
+  top: number;
+}
+
+/** One bestiary row in the Evolutions section (updated from HUD state so the
+ *  discovered/locked styling refreshes live after a fusion). Portrait rows
+ *  use line1/line2; landscape rows also use the optional stats line. */
+interface EvoRowRef {
+  icon: Phaser.GameObjects.Image;
+  line1: Phaser.GameObjects.Text;
+  line2: Phaser.GameObjects.Text;
+  stats?: Phaser.GameObjects.Text;
 }
 
 export class HUDScene extends Phaser.Scene {
@@ -82,6 +112,16 @@ export class HUDScene extends Phaser.Scene {
   private towerKills!: Phaser.GameObjects.Text;
   private upgradeBtn!: ButtonRef;
   private sellBtn!: ButtonRef;
+  /** fusion action on the selected-tower panel (max-level base towers only);
+   *  occupies the upgrade button's slot when visible */
+  private fuseBtn!: ButtonRef;
+  /** hint text inside the placing/fusion info box (reworded per mode) */
+  private placeHint!: Phaser.GameObjects.Text;
+
+  /** the three ability-bar buttons (both layouts) */
+  private abilityRefs: AbilityRef[] = [];
+  /** bestiary Evolutions-section rows (both layouts) */
+  private evoRows: EvoRowRef[] = [];
 
   private waveBtn!: ButtonRef;
   private speedBtn!: ButtonRef;
@@ -110,6 +150,8 @@ export class HUDScene extends Phaser.Scene {
     // cycles); reset accumulating state so stale references to destroyed
     // game objects from a previous run can't leak into the new one.
     this.cards = [];
+    this.abilityRefs = [];
+    this.evoRows = [];
     this.portrait = currentPortrait();
     this.pauseGlyph = 'pause';
     if (this.portrait) {
@@ -341,6 +383,7 @@ export class HUDScene extends Phaser.Scene {
       14,
       () => this.send({ cmd: 'deselect' }),
     );
+    this.placeHint = placeHint;
     this.placeBox = this.add.container(0, 0, [
       this.placeName,
       this.placeCost,
@@ -381,6 +424,21 @@ export class HUDScene extends Phaser.Scene {
       15,
       () => this.send({ cmd: 'upgrade' }),
     );
+    // fusion action: takes the upgrade button's slot for max-level base
+    // towers (touch-first flow: select a maxed tower, tap Fuse, tap a partner)
+    this.fuseBtn = this.makeButton(
+      INNER_X,
+      y0 + 148,
+      196,
+      46,
+      0x6a1b9a,
+      0x7b1fa2,
+      'Fuse',
+      15,
+      () => this.send({ cmd: 'fuse' }),
+    );
+    this.fuseBtn.rect.setVisible(false);
+    this.fuseBtn.text.setVisible(false);
     this.sellBtn = this.makeButton(
       INNER_X + 208,
       y0 + 148,
@@ -399,6 +457,8 @@ export class HUDScene extends Phaser.Scene {
       this.towerKills,
       this.upgradeBtn.rect,
       this.upgradeBtn.text,
+      this.fuseBtn.rect,
+      this.fuseBtn.text,
       this.sellBtn.rect,
       this.sellBtn.text,
     ]);
@@ -424,15 +484,19 @@ export class HUDScene extends Phaser.Scene {
   private buildControls(): void {
     this.waveBtn = this.makeButton(
       INNER_X,
-      560,
+      536,
       INNER_W,
-      50,
+      44,
       0x1565c0,
       0x1976d2,
       'Start Wave',
-      18,
+      17,
       () => this.send({ cmd: 'startWave' }),
     );
+
+    // ability bar: Meteor / Glacial Call / Overcharge — tappable, cost on the
+    // button, cooldown as a draining overlay (frozen by pause like everything)
+    this.buildAbilityBar(INNER_X, 586, INNER_W, 52, 1);
 
     // bottom control row: speed / mute / bestiary / pause — four tap targets,
     // the pause button a square icon-only glyph at the right end (thumb side)
@@ -443,9 +507,9 @@ export class HUDScene extends Phaser.Scene {
     const bestW = INNER_W - pauseW - 3 * rowGap - speedW - soundW;
     this.speedBtn = this.makeButton(
       INNER_X,
-      624,
+      644,
       speedW,
-      42,
+      40,
       0x37474f,
       0x455a64,
       'Speed 1x',
@@ -454,9 +518,9 @@ export class HUDScene extends Phaser.Scene {
     );
     this.muteBtn = this.makeButton(
       INNER_X + speedW + rowGap,
-      624,
+      644,
       soundW,
-      42,
+      40,
       0x37474f,
       0x455a64,
       'Sound: on',
@@ -465,9 +529,9 @@ export class HUDScene extends Phaser.Scene {
     );
     this.bestiaryBtn = this.makeButton(
       INNER_X + speedW + soundW + 2 * rowGap,
-      624,
+      644,
       bestW,
-      42,
+      40,
       0x37474f,
       0x455a64,
       'Bestiary',
@@ -477,9 +541,9 @@ export class HUDScene extends Phaser.Scene {
     );
     this.pauseBtn = this.makeButton(
       INNER_X + speedW + soundW + bestW + 3 * rowGap,
-      624,
+      644,
       pauseW,
-      42,
+      40,
       0x37474f,
       0x455a64,
       '',
@@ -489,12 +553,74 @@ export class HUDScene extends Phaser.Scene {
     );
 
     this.add
-      .text(INNER_X + INNER_W / 2, 690, '1-4 towers · Space wave · S sell · B info · F speed · M mute', {
+      .text(INNER_X + INNER_W / 2, 700, '1-4 towers · Space wave · S sell · B info · F speed · M mute', {
         fontFamily: FONT,
-        fontSize: '11px',
+        fontSize: '10px',
         color: '#4a5878',
       })
       .setOrigin(0.5);
+  }
+
+  /** The ability bar: one button per ability with a generated glyph, the gold
+   *  cost, and a cooldown overlay that drains as the cooldown recovers.
+   *  Shared by both layouts (portrait passes its supersample factor). */
+  private buildAbilityBar(x: number, y: number, totalW: number, h: number, u: number): void {
+    const gap = 8 * u;
+    const n = ABILITY_ORDER.length;
+    const w = (totalW - (n - 1) * gap) / n;
+    ABILITY_ORDER.forEach((key, i) => {
+      const def = ABILITIES[key];
+      const bx = x + i * (w + gap);
+      const bg = this.add
+        .rectangle(bx + w / 2, y + h / 2, w, h, 0x1d2a44)
+        .setStrokeStyle(2, 0x33456b)
+        .setInteractive({ useHandCursor: true });
+      const box = Math.min(h - 8 * u, h * 0.45);
+      const pad = h * 0.1;
+      const icon = this.add
+        .image(bx + pad + box / 2, y + h / 2 - 7 * u, `icon-${key}`)
+        .setScale(box / 22);
+      const name = this.add
+        .text(bx + pad + box + 6 * u, y + h * 0.32, def.name, {
+          fontFamily: FONT,
+          fontSize: `${Math.round(9.5 * u)}px`,
+          fontStyle: 'bold',
+          color: '#e3f2fd',
+        })
+        .setOrigin(0, 0.5);
+      const cost = this.add
+        .text(bx + pad + box + 6 * u, y + h * 0.72, `${def.cost}g`, {
+          fontFamily: FONT,
+          fontSize: `${Math.round(9.5 * u)}px`,
+          fontStyle: 'bold',
+          color: '#ffe082',
+        })
+        .setOrigin(0, 0.5);
+      const cdRect = this.add
+        .rectangle(bx + w / 2, y + h / 2, w, h, 0x0d1321, 0.68)
+        .setVisible(false);
+      const cdText = this.add
+        .text(bx + w / 2, y + h / 2, '', {
+          fontFamily: FONT,
+          fontSize: `${Math.round(13 * u)}px`,
+          fontStyle: 'bold',
+          color: '#ffffff',
+        })
+        .setOrigin(0.5)
+        .setVisible(false);
+
+      bg.on('pointerover', () => {
+        if (!bg.getData('disabled')) bg.setFillStyle(0x24345a);
+      });
+      bg.on('pointerout', () => bg.setFillStyle(0x1d2a44));
+      bg.on('pointerdown', () => {
+        sfx.unlock();
+        sfx.click();
+        this.send({ cmd: 'ability', ability: key });
+      });
+
+      this.abilityRefs.push({ key, bg, icon, name, cost, cdRect, cdText, fullW: w, fullH: h, cx: bx + w / 2, top: y });
+    });
   }
 
   // ---- portrait bottom panel ---------------------------------------------------
@@ -680,6 +806,7 @@ export class HUDScene extends Phaser.Scene {
         wordWrap: { width: w - cancelW - 10 * u },
       },
     ).setOrigin(0, 0.5);
+    this.placeHint = placeHint;
     this.placeBox = this.add.container(0, 0, [
       this.placeName,
       this.placeCost,
@@ -723,6 +850,20 @@ export class HUDScene extends Phaser.Scene {
       Math.round(14.5 * u),
       () => this.send({ cmd: 'upgrade' }),
     );
+    // fusion action: takes the upgrade button's slot for max-level base towers
+    this.fuseBtn = this.makeButton(
+      x0,
+      btnY,
+      upW,
+      btnH,
+      0x6a1b9a,
+      0x7b1fa2,
+      'Fuse',
+      Math.round(13.5 * u),
+      () => this.send({ cmd: 'fuse' }),
+    );
+    this.fuseBtn.rect.setVisible(false);
+    this.fuseBtn.text.setVisible(false);
     this.sellBtn = this.makeButton(
       x0 + upW + 8 * u,
       btnY,
@@ -741,6 +882,8 @@ export class HUDScene extends Phaser.Scene {
       this.towerKills,
       this.upgradeBtn.rect,
       this.upgradeBtn.text,
+      this.fuseBtn.rect,
+      this.fuseBtn.text,
       this.sellBtn.rect,
       this.sellBtn.text,
     ]);
@@ -797,6 +940,8 @@ export class HUDScene extends Phaser.Scene {
       Math.round(17 * u),
       () => this.send({ cmd: 'startWave' }),
     );
+    // ability bar: Meteor / Glacial Call / Overcharge (thumb-reachable row)
+    this.buildAbilityBar(p.contentX, p.abY, p.contentW, p.abH, u);
     // bottom control row: speed / mute / bestiary / pause — four tap targets,
     // the pause button a square icon-only glyph at the right end (thumb side)
     const pauseW = p.smH;
@@ -858,7 +1003,9 @@ export class HUDScene extends Phaser.Scene {
 
     const dim = this.add.rectangle(W / 2, H / 2, W, H, 0x000000, 0.72);
     const titleY = p ? H * 0.34 : 270;
-    const subY = p ? titleY + 48 * u : 340;
+    // sub-text grows downward from here (origin top) so long record lists
+    // never ride up into the title
+    const subY = p ? titleY + 34 * u : 320;
     this.overlayTitle = this.add
       .text(W / 2, titleY, '', {
         fontFamily: FONT,
@@ -876,7 +1023,7 @@ export class HUDScene extends Phaser.Scene {
       align: 'center',
     };
     if (p) subStyle.wordWrap = { width: W - 64 * u };
-    this.overlaySub = this.add.text(W / 2, subY, '', subStyle).setOrigin(0.5);
+    this.overlaySub = this.add.text(W / 2, subY, '', subStyle).setOrigin(0.5, 0);
 
     let btnW: number;
     let btnH: number;
@@ -893,13 +1040,13 @@ export class HUDScene extends Phaser.Scene {
         const gap = 16 * u;
         againX = W / 2 - btnW - gap / 2;
         menuX = W / 2 + gap / 2;
-        againY = titleY + 96 * u;
+        againY = titleY + 164 * u;
         menuY = againY;
       } else {
         btnW = Math.min(Math.round(300 * u), W - Math.round(72 * u));
         againX = W / 2 - btnW / 2;
         menuX = againX;
-        againY = titleY + 88 * u;
+        againY = titleY + 150 * u;
         menuY = againY + btnH + Math.round(12 * u);
       }
     } else {
@@ -908,8 +1055,8 @@ export class HUDScene extends Phaser.Scene {
       btnFont = 20;
       againX = GAME_W / 2 - 236;
       menuX = GAME_W / 2 + 16;
-      againY = 400;
-      menuY = 400;
+      againY = 470;
+      menuY = 470;
     }
     const again = this.makeButton(
       againX,
@@ -959,9 +1106,11 @@ export class HUDScene extends Phaser.Scene {
     const W = p ? p.worldW : GAME_W;
     const H = p ? p.worldH : GAME_H;
     const u = p ? p.ss : 1;
-    const rowH = (p ? 40 : 48) * u;
+    // the panel now covers enemies + mutants + evolutions (12 rows); row
+    // height flexes so everything fits even on short portrait screens
+    const panelH = p ? Math.min(660 * u, H - 24 * u) : 660 * u;
+    const rowH = Math.min(40 * u, (panelH - 200 * u) / 12);
     const panelW = Math.min(880 * u, W - 16 * u);
-    const panelH = (p ? 500 : 576) * u;
     const x0 = W / 2 - panelW / 2;
     const y0 = H / 2 - panelH / 2;
     const iconX = x0 + (p ? 30 : 44) * u;
@@ -1089,6 +1238,38 @@ export class HUDScene extends Phaser.Scene {
         addText(textX, y + 3 * u, def.name, 15, tintHex, { bold: true });
         addText(textX + 140 * u, y + 6 * u, `${mods}${split}`, 12.5, '#b0bec5');
         addText(textX, y + 26 * u, def.desc, 11.5, '#8fa1c0', { wrap: true });
+      }
+      y += rowH;
+    }
+
+    // evolved forms: fusion fourth forms. Locked rows show as "???" until the
+    // evolution has been fused in any run (discovered state persists).
+    addText(
+      x0 + 24 * u,
+      y + 6 * u,
+      'EVOLUTIONS · fuse two max-level towers of the same type',
+      12,
+      '#ffd54f',
+      { bold: true },
+    );
+    y += 24 * u;
+    for (const kind of EVOLVED_ORDER) {
+      const src = this.textures.get(`turret-${kind}`).getSourceImage();
+      const iconScale = ((p ? 24 : 30) * u) / Math.max(src.width, src.height);
+      const icon = this.add.image(iconX, y + rowH / 2, `turret-${kind}`).setScale(iconScale);
+      objs.push(icon);
+      if (p) {
+        const line1 = addText(textX, y + 2 * u, '???', 11.5, '#e3f2fd', {
+          bold: true,
+          wrap: true,
+        });
+        const line2 = addText(textX, y + 20 * u, '', 10.5, '#8fa1c0', { wrap: true });
+        this.evoRows.push({ icon, line1, line2 });
+      } else {
+        const line1 = addText(textX, y + 3 * u, '???', 15, '#e3f2fd', { bold: true });
+        const stats = addText(textX + 140 * u, y + 6 * u, '', 12.5, '#b0bec5');
+        const line2 = addText(textX, y + 26 * u, '', 11.5, '#8fa1c0', { wrap: true });
+        this.evoRows.push({ icon, line1, line2, stats });
       }
       y += rowH;
     }
@@ -1268,11 +1449,13 @@ export class HUDScene extends Phaser.Scene {
     const endless = s.mode === 'endless';
     this.waveText.setText(endless ? `${s.wave}/∞` : `${s.wave}/${s.totalWaves}`);
     this.scoreBox.setVisible(endless);
-    this.bestText.setVisible(endless && s.best !== null);
+    const rec = s.records;
+    const hasRec = rec.bestWave > 0 || rec.bestScore > 0;
+    this.bestText.setVisible(endless && hasRec);
     if (endless) {
       this.scoreText.setText(s.score.toLocaleString());
-      if (s.best) {
-        this.bestText.setText(`BEST  W${s.best.wave} · ${s.best.score.toLocaleString()}`);
+      if (hasRec) {
+        this.bestText.setText(`BEST  W${rec.bestWave} · ${rec.bestScore.toLocaleString()}`);
       }
     }
 
@@ -1291,16 +1474,18 @@ export class HUDScene extends Phaser.Scene {
       card.cost.setAlpha(alpha);
     }
 
-    // info area
+    // info area: placement, fusion mode, and the selected-tower panel share
+    // the slot (fusion mode takes it over while a source tower is chosen)
     const placing = s.placing !== null;
     const hasSel = s.selected !== null;
-    this.hintBox.setVisible(!placing && !hasSel);
-    this.placeBox.setVisible(placing);
-    this.towerBox.setVisible(hasSel);
+    const fusing = s.fusion !== null;
+    this.hintBox.setVisible(!placing && !hasSel && !fusing);
+    this.placeBox.setVisible((placing && !hasSel) || fusing);
+    this.towerBox.setVisible(hasSel && !fusing);
 
     // mutant intel readout (build phase, shown while the info area is idle)
     const showIntel =
-      !placing && !hasSel && s.phase === 'build' && s.nextMutants.length > 0;
+      !placing && !hasSel && !fusing && s.phase === 'build' && s.nextMutants.length > 0;
     this.intelBox.setVisible(showIntel);
     if (showIntel) {
       const parts = s.nextMutants.map((m) => `${MUTANTS[m.kind].name} ×${m.count}`);
@@ -1309,16 +1494,37 @@ export class HUDScene extends Phaser.Scene {
       );
     }
 
-    if (placing && s.placing) {
+    if (fusing && s.fusion) {
+      const f = s.fusion;
+      this.placeName.setText(`FUSE · ${f.name}`);
+      this.placeCost.setText(`${f.cost}g`);
+      this.placeDesc.setText(
+        this.portrait
+          ? `Tap the highlighted tower — another max-level ${f.name} — to fuse both into an evolved form.`
+          : `Tap the highlighted tower — another max-level ${f.name} — to fuse both halves into an evolved fourth form. The first tower's tile is freed.`,
+      );
+      this.placeHint.setText(
+        this.portrait
+          ? 'Tap the glowing partner tower.\nOr tap Cancel.'
+          : 'Tap the glowing partner tower.\nTap Cancel, right-click,\nor Esc to stop.',
+      );
+    } else if (placing && s.placing) {
       const def = TOWERS[s.placing];
       this.placeName.setText(def.name);
       this.placeCost.setText(`${def.levels[0].cost}g`);
       this.placeDesc.setText(def.desc);
+      this.placeHint.setText(
+        this.portrait
+          ? 'Tap a grass tile to build.\nRetap the card or tap Cancel.'
+          : 'Tap a grass tile to build.\nRetap the card, tap Cancel,\nright-click, or Esc.',
+      );
     }
 
     if (hasSel && s.selected) {
       const sel = s.selected;
-      this.towerTitle.setText(`${sel.name}  ·  Lv ${sel.level}/${sel.maxLevel}`);
+      this.towerTitle.setText(
+        sel.evolved ? `${sel.name}  ·  EVOLVED` : `${sel.name}  ·  Lv ${sel.level}/${sel.maxLevel}`,
+      );
       let stats: string;
       if (this.portrait) {
         // compact format for the narrow bottom panel
@@ -1332,9 +1538,26 @@ export class HUDScene extends Phaser.Scene {
           stats += `\nSlow ${Math.round(sel.slow * 100)}% for ${sel.slowDur}s`;
         }
       }
+      if (sel.special) stats += `\n${sel.special}`;
       this.towerStats.setText(stats);
       this.towerKills.setText(`Kills: ${sel.kills}`);
-      if (sel.upgradeCost === null) {
+      // fusion takes the upgrade button's slot for max-level base towers;
+      // evolved forms have no further upgrades at all
+      const showFuse = sel.canFuse;
+      this.fuseBtn.rect.setVisible(showFuse);
+      this.fuseBtn.text.setVisible(showFuse);
+      this.upgradeBtn.rect.setVisible(!showFuse);
+      this.upgradeBtn.text.setVisible(!showFuse);
+      if (showFuse) {
+        const fuseCost = sel.fuseCost ?? 0;
+        this.fuseBtn.setLabel(
+          sel.hasFusePair ? `Fuse  ${fuseCost}g` : `Fuse — need max ${TOWERS[sel.type as TowerType].name}`,
+        );
+        this.fuseBtn.setEnabled(sel.hasFusePair && s.gold >= fuseCost);
+      } else if (sel.evolved) {
+        this.upgradeBtn.setLabel('Fused form');
+        this.upgradeBtn.setEnabled(false);
+      } else if (sel.upgradeCost === null) {
         this.upgradeBtn.setLabel('Max level');
         this.upgradeBtn.setEnabled(false);
       } else {
@@ -1343,6 +1566,9 @@ export class HUDScene extends Phaser.Scene {
       }
       this.sellBtn.setLabel(`Sell  +${sel.sellValue}g`);
     }
+
+    this.applyAbilities(s);
+    this.applyEvolutions(s);
 
     // stacked-wave indicator: live wave count + the bonus they pay
     const stacked = s.activeWaves >= 2;
@@ -1407,20 +1633,24 @@ export class HUDScene extends Phaser.Scene {
       if (s.phase === 'won') {
         this.overlayTitle.setText('VICTORY!');
         this.overlayTitle.setColor('#ffd54f');
-        this.overlaySub.setText(
+        const lines = [
           `All ${s.totalWaves} waves cleared with ${s.lives} lives to spare.`,
-        );
+        ];
+        if (s.recordLines.length > 0) {
+          lines.push('', 'NEW RECORD!', ...s.recordLines);
+        }
+        this.overlaySub.setText(lines.join('\n'));
       } else if (s.mode === 'endless') {
         this.overlayTitle.setText('GAME OVER');
         this.overlayTitle.setColor('#ef5350');
         const lines = [
           `You held the line to wave ${s.wave} with a score of ${s.score.toLocaleString()}.`,
         ];
-        if (s.newBest) {
-          lines.push('NEW BEST RECORD!');
-        } else if (s.best) {
+        if (s.recordLines.length > 0) {
+          lines.push('', 'NEW RECORD!', ...s.recordLines);
+        } else if (rec.bestWave > 0 || rec.bestScore > 0) {
           lines.push(
-            `Best record: wave ${s.best.wave} · ${s.best.score.toLocaleString()} pts`,
+            `Best record: wave ${rec.bestWave} · ${rec.bestScore.toLocaleString()} pts`,
           );
         }
         this.overlaySub.setText(lines.join('\n'));
@@ -1430,5 +1660,87 @@ export class HUDScene extends Phaser.Scene {
         this.overlaySub.setText(`The enemies broke through on wave ${s.wave}.`);
       }
     }
+  }
+
+  /** Ability bar refresh: cost affordability, cooldown overlay + countdown,
+   *  and the meteor-aiming / overcharge-active highlight strokes. */
+  private applyAbilities(s: HudState): void {
+    const over = s.phase === 'won' || s.phase === 'lost';
+    for (const ref of this.abilityRefs) {
+      const a = s.abilities[ref.key];
+      const cooling = a.cooldownLeft > 0;
+      const afford = s.gold >= a.cost;
+      const dim = cooling || !afford;
+      // the ability bar retires with the other in-run controls on the end screen
+      ref.bg.setVisible(!over);
+      ref.icon.setVisible(!over);
+      ref.name.setVisible(!over);
+      ref.cost.setVisible(!over);
+      ref.cdRect.setVisible(!over && cooling);
+      ref.cdText.setVisible(!over && cooling);
+      if (over) continue;
+      ref.cost.setText(`${a.cost}g`);
+      ref.cost.setColor(afford ? '#ffe082' : '#ef5350');
+      ref.name.setAlpha(dim ? 0.5 : 1);
+      ref.icon.setAlpha(dim ? 0.5 : 1);
+      if (cooling) {
+        const ch = Math.max(2, ref.fullH * Math.min(1, a.cooldownLeft / a.cooldownTotal));
+        ref.cdRect.setVisible(true);
+        ref.cdRect.setSize(ref.fullW, ch);
+        ref.cdRect.setPosition(ref.cx, ref.top + ch / 2);
+        ref.cdText.setVisible(true);
+        ref.cdText.setText(`${Math.ceil(a.cooldownLeft)}`);
+      } else {
+        ref.cdRect.setVisible(false);
+        ref.cdText.setVisible(false);
+      }
+      let stroke = 0x33456b;
+      if (a.active) stroke = 0xffd54f;
+      if (s.aiming && ref.key === 'meteor') stroke = 0xff7043;
+      ref.bg.setStrokeStyle(2, stroke);
+    }
+  }
+
+  /** Bestiary Evolutions-section refresh: discovered forms show full stats
+   *  and their behavior note; undiscovered ones stay a locked "???" row. */
+  private applyEvolutions(s: HudState): void {
+    const found = new Set(s.records.discovered);
+    this.evoRows.forEach((row, i) => {
+      const kind = EVOLVED_ORDER[i];
+      const def = EVOLVED[kind];
+      const st = def.stats;
+      const rate = `${(1 / st.rate).toFixed(1)}/s`;
+      if (found.has(kind)) {
+        const tint = `#${def.color.toString(16).padStart(6, '0')}`;
+        row.icon.setAlpha(1);
+        if (this.portrait) {
+          row.line1.setText(`${def.name} — DMG ${st.damage} · Rng ${st.range} · ${rate}`);
+          row.line1.setColor(tint);
+          row.line2.setText(def.special);
+          row.line2.setColor('#8fa1c0');
+        } else {
+          row.line1.setText(def.name);
+          row.line1.setColor(tint);
+          row.stats?.setText(`DMG ${st.damage} · Range ${st.range} · ${rate}`);
+          row.line2.setText(def.special);
+          row.line2.setColor('#8fa1c0');
+        }
+      } else {
+        row.icon.setAlpha(0.22);
+        const baseName = TOWERS[def.base].name;
+        if (this.portrait) {
+          row.line1.setText(`??? — fuse two max-level ${baseName} towers`);
+          row.line1.setColor('#5c6b8a');
+          row.line2.setText('Undiscovered evolution');
+          row.line2.setColor('#5c6b8a');
+        } else {
+          row.line1.setText('???');
+          row.line1.setColor('#5c6b8a');
+          row.stats?.setText('Not yet discovered');
+          row.line2.setText(`Fuse two max-level ${baseName} towers to reveal`);
+          row.line2.setColor('#5c6b8a');
+        }
+      }
+    });
   }
 }

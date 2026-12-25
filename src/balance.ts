@@ -1,10 +1,14 @@
 import type {
+  AbilityKey,
   EnemyDef,
   EnemyType,
+  EvolvedType,
   GameMode,
   MutantIntel,
   MutantKind,
   TowerDef,
+  TowerKind,
+  TowerLevelStats,
   TowerType,
 } from './types';
 
@@ -131,6 +135,162 @@ export const TOWER_ORDER: TowerType[] = ['arrow', 'cannon', 'frost', 'sniper'];
 export function towerStats(type: TowerType, level: number) {
   return TOWERS[type].levels[level - 1];
 }
+
+// ---- tower fusion (evolved fourth forms) -------------------------------------
+
+/** Gold charged per fusion, by base tower type. A real late-game sink: it
+ *  costs more than the upgrade track of either half, on top of the two
+ *  maxed towers it consumes. */
+export const FUSION_COST: Record<TowerType, number> = {
+  arrow: 220,
+  cannon: 320,
+  frost: 280,
+  sniper: 380,
+};
+
+export interface EvolvedDef {
+  key: EvolvedType;
+  /** the base tower type this evolved form comes from */
+  base: TowerType;
+  name: string;
+  desc: string;
+  /** one-line behavior note (bestiary + selected panel) */
+  special: string;
+  color: number;
+  canHitFlying: boolean;
+  projectileSpeed: number;
+  /** the single level-4 stat block (no further upgrades) */
+  stats: TowerLevelStats;
+  /** storm: enemies one arrow can pierce */
+  pierce?: number;
+  /** demolisher: bomblets scattered by each cluster shell */
+  bomblets?: number;
+  /** glacial: freeze-pulse period (s) and full-freeze duration (s) */
+  pulseEvery?: number;
+  pulseDur?: number;
+}
+
+export const EVOLVED_ORDER: EvolvedType[] = ['storm', 'demolisher', 'glacial', 'railgun'];
+
+export const EVOLVED: Record<EvolvedType, EvolvedDef> = {
+  storm: {
+    key: 'storm',
+    base: 'arrow',
+    name: 'Storm Bow',
+    desc: 'Evolved archery: storm arrows pierce the whole line.',
+    special: 'Arrows pierce through up to 3 enemies',
+    color: 0x4dd0e1,
+    canHitFlying: true,
+    projectileSpeed: 560,
+    stats: { damage: 46, range: 185, rate: 0.45, cost: 0 },
+    pierce: 3,
+  },
+  demolisher: {
+    key: 'demolisher',
+    base: 'cannon',
+    name: 'Demolisher',
+    desc: 'Evolved artillery: cluster shells blanket the field.',
+    special: 'Cluster shells: big blast + 4 bomblets',
+    color: 0xff8a65,
+    canHitFlying: false,
+    projectileSpeed: 340,
+    stats: { damage: 110, range: 160, rate: 1.15, splash: 92, cost: 0 },
+    bomblets: 4,
+  },
+  glacial: {
+    key: 'glacial',
+    base: 'frost',
+    name: 'Glacial Prison',
+    desc: 'Evolved frost: a prison of ice that seizes everything.',
+    special: 'Every 6s: full freeze in range for 1.2s',
+    color: 0x40c4ff,
+    canHitFlying: true,
+    projectileSpeed: 420,
+    stats: { damage: 18, range: 155, rate: 0.85, slow: 0.7, slowDur: 2.6, cost: 0 },
+    pulseEvery: 6,
+    pulseDur: 1.2,
+  },
+  railgun: {
+    key: 'railgun',
+    base: 'sniper',
+    name: 'Railgun',
+    desc: 'Evolved sniping: a beam that erases the whole line.',
+    special: 'Piercing beam hits everything along its line',
+    color: 0xb388ff,
+    canHitFlying: true,
+    projectileSpeed: 0, // hitscan
+    stats: { damage: 300, range: 460, rate: 1.9, cost: 0 },
+  },
+};
+
+/** base tower type -> its evolved form */
+export const EVOLVED_FOR: Record<TowerType, EvolvedType> = {
+  arrow: 'storm',
+  cannon: 'demolisher',
+  frost: 'glacial',
+  sniper: 'railgun',
+};
+
+export function isEvolved(kind: TowerKind): kind is EvolvedType {
+  return kind !== 'arrow' && kind !== 'cannon' && kind !== 'frost' && kind !== 'sniper';
+}
+
+/** TowerDef-shaped view of any tower kind (evolved forms are one-level defs),
+ *  so all level/stats plumbing works unchanged for both families. */
+export interface TowerLikeDef {
+  name: string;
+  desc: string;
+  color: number;
+  canHitFlying: boolean;
+  projectileSpeed: number;
+  levels: TowerLevelStats[];
+}
+
+export function kindDef(kind: TowerKind): TowerLikeDef {
+  if (!isEvolved(kind)) return TOWERS[kind];
+  const e = EVOLVED[kind];
+  return {
+    name: e.name,
+    desc: e.desc,
+    color: e.color,
+    canHitFlying: e.canHitFlying,
+    projectileSpeed: e.projectileSpeed,
+    levels: [e.stats],
+  };
+}
+
+// ---- active abilities ---------------------------------------------------------
+
+export interface AbilityDef {
+  key: AbilityKey;
+  name: string;
+  /** gold cost per use (early use is naturally gated by scarcity) */
+  cost: number;
+  /** per-ability cooldown in seconds, against spam */
+  cooldown: number;
+}
+
+export const ABILITIES: Record<AbilityKey, AbilityDef> = {
+  meteor: { key: 'meteor', name: 'Meteor', cost: 70, cooldown: 20 },
+  glacial: { key: 'glacial', name: 'Glacial Call', cost: 55, cooldown: 30 },
+  overcharge: { key: 'overcharge', name: 'Overcharge', cost: 80, cooldown: 40 },
+};
+
+export const ABILITY_ORDER: AbilityKey[] = ['meteor', 'glacial', 'overcharge'];
+
+/** Meteor impact: wave-scaled area damage so it stays relevant as HP scales. */
+export const METEOR_RADIUS = 110;
+export function meteorDamage(wave: number): number {
+  return 80 + Math.max(1, wave) * 8;
+}
+
+/** Glacial Call: global slow fraction and duration. */
+export const GLACIAL_SLOW = 0.8;
+export const GLACIAL_DURATION = 4;
+
+/** Overcharge: attack-speed multiplier and burst duration. */
+export const OVERCHARGE_RATE_MUL = 2;
+export const OVERCHARGE_DURATION = 6;
 
 // ---- enemies ---------------------------------------------------------------
 

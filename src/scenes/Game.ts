@@ -1,15 +1,24 @@
 import Phaser from 'phaser';
 import { sfx } from '../audio';
 import {
+  ABILITIES,
   BOARD_X,
   BOARD_Y,
   COLS,
   ENEMIES,
+  EVOLVED,
+  EVOLVED_FOR,
+  FUSION_COST,
   GAME_H,
   GAME_W,
+  GLACIAL_DURATION,
+  GLACIAL_SLOW,
   INTERMISSION,
   MAX_LIVES,
+  METEOR_RADIUS,
   MUTANTS,
+  OVERCHARGE_DURATION,
+  OVERCHARGE_RATE_MUL,
   PANEL_X,
   ROWS,
   START_GOLD,
@@ -21,28 +30,35 @@ import {
   computePathTiles,
   endlessWaveScore,
   hpScale,
+  isEvolved,
+  kindDef,
+  meteorDamage,
   pathPoints,
   speedScale,
   stackBonusMul,
-  towerStats,
   waveBonus,
   waveMutantIntel,
   type SpawnItem,
 } from '../balance';
-import { loadEndlessBest, recordEndlessRun, type EndlessBest } from '../records';
+import { loadRecords, markEvolutionDiscovered, recordRunEnd } from '../records';
 import { LAYOUT_EVENT, currentLayout, setLayoutMode } from '../layout';
 import {
   HUD_CMD_EVENT,
   HUD_NEED_STATE_EVENT,
   HUD_STATE_EVENT,
+  type AbilityKey,
   type EnemyType,
+  type EvolvedType,
   type GameMode,
   type HudCommand,
   type HudState,
   type MutantIntel,
   type MutantKind,
   type Phase,
+  type Records,
   type SelectedTowerInfo,
+  type TowerKind,
+  type TowerLevelStats,
   type TowerType,
 } from '../types';
 
@@ -83,7 +99,7 @@ interface Enemy {
 
 interface Tower {
   id: number;
-  type: TowerType;
+  type: TowerKind;
   level: number;
   col: number;
   row: number;
@@ -96,10 +112,14 @@ interface Tower {
   invested: number;
   kills: number;
   angle: number;
+  /** glacial: seconds until the next full-freeze pulse */
+  pulse: number;
+  /** evolved forms only: colored glow under the turret */
+  glow?: Phaser.GameObjects.Image;
 }
 
 interface Projectile {
-  kind: TowerType;
+  kind: TowerKind;
   x: number;
   y: number;
   speed: number;
@@ -113,6 +133,13 @@ interface Projectile {
   source: Tower | null;
   sprite: Phaser.GameObjects.Image;
   dead: boolean;
+  /** storm bow: flying fixed-direction pierce shot */
+  dirX?: number;
+  dirY?: number;
+  pierce?: number;
+  traveled?: number;
+  maxTravel?: number;
+  hitIds?: number[];
 }
 
 /** One live wave in a (possibly stacked) wave run: its own spawn timeline.
@@ -145,8 +172,26 @@ export class GameScene extends Phaser.Scene {
   private lives = MAX_LIVES;
   private wave = 0;
   private score = 0;
-  private best: EndlessBest | null = null;
-  private newBest = false;
+  /** persisted personal bests (loaded at run start, refreshed at run end) */
+  private records: Records = { bestWave: 0, bestScore: 0, bestStack: 0, bestEvolutions: 0, discovered: [] };
+  /** personal-best lines earned by the finished run (for the end screen) */
+  private recordLines: string[] = [];
+  /** evolved forms discovered so far (persisted; updated on first fusion) */
+  private discovered = new Set<EvolvedType>();
+  /** deepest wave stack reached this run (1 = never stacked) */
+  private maxStack = 1;
+  /** evolutions fused this run (feeds the "most evolutions" record) */
+  private evolutionsThisRun = 0;
+  /** fusion mode: the chosen maxed source tower, awaiting its partner */
+  private fusionSource: Tower | null = null;
+  /** meteor aiming mode + the current aim point in world coordinates */
+  private aiming = false;
+  private aimX = -1;
+  private aimY = -1;
+  /** per-ability cooldowns in seconds (tick with game time; frozen by pause) */
+  private abilityCd: Record<AbilityKey, number> = { meteor: 0, glacial: 0, overcharge: 0 };
+  /** seconds of Overcharge burst window remaining */
+  private overchargeLeft = 0;
   private phase: Phase = 'build';
   private autoCountdown: number | null = null;
   private speed = 1;
@@ -198,8 +243,17 @@ export class GameScene extends Phaser.Scene {
     this.lives = MAX_LIVES;
     this.wave = 0;
     this.score = 0;
-    this.newBest = false;
-    this.best = this.mode === 'endless' ? loadEndlessBest() : null;
+    this.records = loadRecords();
+    this.recordLines = [];
+    this.discovered = new Set(this.records.discovered);
+    this.maxStack = 1;
+    this.evolutionsThisRun = 0;
+    this.fusionSource = null;
+    this.aiming = false;
+    this.aimX = -1;
+    this.aimY = -1;
+    this.abilityCd = { meteor: 0, glacial: 0, overcharge: 0 };
+    this.overchargeLeft = 0;
     this.phase = 'build';
     this.autoCountdown = null;
     this.speed = 1;
@@ -429,6 +483,32 @@ export class GameScene extends Phaser.Scene {
     const key = `${tile.c},${tile.r}`;
     const existing = this.towerGrid.get(key);
 
+    // meteor aiming: the next board tap is the impact point
+    if (this.aiming) {
+      this.castMeteor(wp.x, wp.y);
+      return;
+    }
+
+    // fusion mode: tapping a valid partner fuses; anything else cancels
+    if (this.fusionSource) {
+      const src = this.fusionSource;
+      const maxLevel = TOWERS[src.type as TowerType].levels.length;
+      if (
+        existing &&
+        existing.id !== src.id &&
+        existing.type === src.type &&
+        existing.level >= maxLevel
+      ) {
+        this.tryFuse(existing);
+      } else {
+        this.fusionSource = null;
+        this.deselect();
+        this.refreshOverlay();
+        this.emitHud();
+      }
+      return;
+    }
+
     if (this.placing) {
       if (existing) {
         this.selectTower(existing);
@@ -447,6 +527,12 @@ export class GameScene extends Phaser.Scene {
   private onPointerMove(pointer: Phaser.Input.Pointer): void {
     if (this.paused) return;
     const wp = this.worldPoint(pointer);
+    // meteor aiming: the impact indicator follows the pointer continuously
+    if (this.aiming) {
+      this.aimX = wp.x;
+      this.aimY = wp.y;
+      this.refreshOverlay();
+    }
     const tile = this.tileAt(wp.x, wp.y);
     const c = tile ? tile.c : -1;
     const r = tile ? tile.r : -1;
@@ -469,6 +555,13 @@ export class GameScene extends Phaser.Scene {
         break;
       case 'sell':
         this.sellSelected();
+        break;
+      case 'fuse':
+        this.enterFusion();
+        break;
+      case 'ability':
+        sfx.unlock();
+        this.useAbility(cmd.ability);
         break;
       case 'deselect':
         this.cancelAll();
@@ -507,6 +600,8 @@ export class GameScene extends Phaser.Scene {
   private setPlacing(type: TowerType | null): void {
     if (this.paused) return;
     if (this.phase === 'won' || this.phase === 'lost') return;
+    this.fusionSource = null;
+    this.aiming = false;
     this.deselect();
     this.placing = this.placing === type ? null : type;
     if (this.placing) {
@@ -521,6 +616,8 @@ export class GameScene extends Phaser.Scene {
   private cancelAll(): void {
     this.placing = null;
     this.ghost.setVisible(false);
+    this.fusionSource = null;
+    this.aiming = false;
     this.deselect();
     this.refreshOverlay();
     this.emitHud();
@@ -574,6 +671,7 @@ export class GameScene extends Phaser.Scene {
       invested: cost,
       kills: 0,
       angle: -Math.PI / 2,
+      pulse: 0,
     };
     this.updatePips(tower);
     this.towers.push(tower);
@@ -606,32 +704,175 @@ export class GameScene extends Phaser.Scene {
   private selectedInfo(): SelectedTowerInfo | null {
     const t = this.selectedTower;
     if (!t) return null;
-    const def = TOWERS[t.type];
-    const stats = towerStats(t.type, t.level);
+    const def = kindDef(t.type);
+    const stats = def.levels[Math.min(t.level, def.levels.length) - 1];
+    const evolved = isEvolved(t.type);
     const maxLevel = def.levels.length;
+    const canFuse = !evolved && t.level >= TOWERS[t.type as TowerType].levels.length;
     return {
       id: t.id,
       type: t.type,
       name: def.name,
       level: t.level,
       maxLevel,
+      evolved,
       damage: stats.damage,
       range: stats.range,
       rate: Math.round((1 / stats.rate) * 10) / 10,
       splash: stats.splash,
       slow: stats.slow,
       slowDur: stats.slowDur,
+      special: evolved ? EVOLVED[t.type as EvolvedType].special : undefined,
       kills: t.kills,
       upgradeCost: t.level < maxLevel ? def.levels[t.level].cost : null,
+      canFuse,
+      fuseCost: canFuse ? FUSION_COST[t.type as TowerType] : null,
+      hasFusePair: canFuse && this.hasFusePair(t),
       sellValue: Math.floor(t.invested * SELL_RATIO),
     };
   }
 
-  private upgradeSelected(): void {
+  // ---- tower fusion ------------------------------------------------------------
+
+  /** Another max-level tower of the same type exists on the board. */
+  private hasFusePair(t: Tower): boolean {
+    const maxLevel = TOWERS[t.type as TowerType].levels.length;
+    return this.towers.some(
+      (o) => o !== t && o.type === t.type && o.level >= maxLevel,
+    );
+  }
+
+  /** Panel-driven fusion flow step 1: a maxed tower is chosen as the fusion
+   *  source; the player then taps a second maxed tower of the same type. */
+  private enterFusion(): void {
     if (this.paused) return;
     const t = this.selectedTower;
+    if (!t || isEvolved(t.type)) return;
+    const maxLevel = TOWERS[t.type as TowerType].levels.length;
+    if (t.level < maxLevel) return;
+    if (!this.hasFusePair(t)) {
+      sfx.deny();
+      return;
+    }
+    this.fusionSource = t;
+    sfx.click();
+    this.refreshOverlay();
+    this.emitHud();
+  }
+
+  /** Fusion flow step 2: charge the gold, consume both halves, and raise the
+   *  evolved form at the partner's position (the source's tile is freed). */
+  private tryFuse(partner: Tower): void {
+    const src = this.fusionSource;
+    if (!src) return;
+    const baseType = src.type as TowerType;
+    const kind = EVOLVED_FOR[baseType];
+    const cost = FUSION_COST[baseType];
+    if (this.gold < cost) {
+      sfx.deny();
+      this.floatText(partner.x, partner.y - 24, 'Need gold', '#ef5350');
+      return;
+    }
+    this.gold -= cost;
+    const invested = src.invested + partner.invested + cost;
+    const col = partner.col;
+    const row = partner.row;
+    this.removeTower(src);
+    this.removeTower(partner);
+    const t = this.addEvolvedTower(kind, col, row, invested);
+    this.fusionSource = null;
+    this.evolutionsThisRun += 1;
+    if (!this.discovered.has(kind) && markEvolutionDiscovered(kind)) {
+      this.discovered.add(kind);
+      // keep the in-memory records in sync so the HUD/bestiary show the new
+      // discovery live, without waiting for the run to end
+      this.records.discovered.push(kind);
+      this.floatText(t.x, t.y - 30, `${EVOLVED[kind].name} discovered!`, '#ffd54f');
+    }
+    sfx.fuse();
+    this.ringFx(t.x, t.y, EVOLVED[kind].color, 74);
+    this.ringFx(t.x, t.y, 0xffd54f, 46);
+    this.burst(t.x, t.y, EVOLVED[kind].color, 20, 150);
+    this.cameras.main.shake(140, 0.005);
+    this.selectedTower = t;
+    this.refreshOverlay();
+    this.emitHud();
+  }
+
+  /** Tear a tower down: free its tile, destroy its display objects. */
+  private removeTower(t: Tower): void {
+    this.towerGrid.delete(`${t.col},${t.row}`);
+    this.towers = this.towers.filter((x) => x !== t);
+    t.base.destroy();
+    t.turret.destroy();
+    t.glow?.destroy();
+    for (const p of t.pips) p.destroy();
+    if (this.selectedTower === t) this.selectedTower = null;
+    if (this.fusionSource === t) this.fusionSource = null;
+  }
+
+  /** Raise an evolved tower at (c, r): distinct generated art + glow, no pips,
+   *  no further upgrades. */
+  private addEvolvedTower(kind: EvolvedType, c: number, r: number, invested: number): Tower {
+    const center = {
+      x: BOARD_X + c * TILE + TILE / 2,
+      y: BOARD_Y + r * TILE + TILE / 2,
+    };
+    const def = EVOLVED[kind];
+    const glow = this.add
+      .image(center.x, center.y, 'soft')
+      .setTint(def.color)
+      .setAlpha(0)
+      .setScale(2.4)
+      .setDepth(DEPTH.tower - 1);
+    const base = this.add.image(center.x, center.y, 'tower-base').setDepth(DEPTH.tower);
+    const turret = this.add
+      .image(center.x, center.y, `turret-${kind}`)
+      .setDepth(DEPTH.tower + 1)
+      .setScale(1.15);
+    this.tweens.add({
+      targets: base,
+      scale: { from: 0.4, to: 1 },
+      duration: 220,
+      ease: 'Back.Out',
+    });
+    this.tweens.add({ targets: glow, alpha: 0.3, duration: 400 });
+    this.tweens.add({
+      targets: turret,
+      scale: { from: 0.4, to: 1.15 },
+      duration: 240,
+      ease: 'Back.Out',
+    });
+
+    const tower: Tower = {
+      id: this.nextId++,
+      type: kind,
+      level: 1,
+      col: c,
+      row: r,
+      x: center.x,
+      y: center.y,
+      base,
+      turret,
+      pips: [],
+      cooldown: 0,
+      invested,
+      kills: 0,
+      angle: -Math.PI / 2,
+      pulse: 3,
+      glow,
+    };
+    this.towers.push(tower);
+    this.towerGrid.set(`${c},${r}`, tower);
+    return tower;
+  }
+
+  private upgradeSelected(): void {
+    if (this.paused) return;
+    if (this.fusionSource) return; // fusion mode owns the panel
+    const t = this.selectedTower;
     if (!t) return;
-    const def = TOWERS[t.type];
+    const def = kindDef(t.type);
     if (t.level >= def.levels.length) return;
     const cost = def.levels[t.level].cost;
     if (this.gold < cost) {
@@ -658,16 +899,12 @@ export class GameScene extends Phaser.Scene {
 
   private sellSelected(): void {
     if (this.paused) return;
+    if (this.fusionSource) return; // fusion mode owns the panel
     const t = this.selectedTower;
     if (!t) return;
     const refund = Math.floor(t.invested * SELL_RATIO);
     this.gold += refund;
-    this.towerGrid.delete(`${t.col},${t.row}`);
-    this.towers = this.towers.filter((x) => x !== t);
-    t.base.destroy();
-    t.turret.destroy();
-    for (const p of t.pips) p.destroy();
-    this.selectedTower = null;
+    this.removeTower(t);
     sfx.sell();
     this.floatText(t.x, t.y - 16, `+${refund}`, '#ffd54f');
     this.burst(t.x, t.y, 0xbdbdbd, 10, 70);
@@ -684,7 +921,7 @@ export class GameScene extends Phaser.Scene {
         .setDepth(DEPTH.tower + 2);
       t.pips.push(pip);
     }
-    t.turret.setScale(1 + 0.09 * (t.level - 1));
+    if (!isEvolved(t.type)) t.turret.setScale(1 + 0.09 * (t.level - 1));
   }
 
   // ---- waves ---------------------------------------------------------------
@@ -702,6 +939,7 @@ export class GameScene extends Phaser.Scene {
     this.autoCountdown = null;
     const queue = buildWaveQueue(this.wave, this.mode);
     this.tracks.push({ wave: this.wave, queue, time: 0 });
+    this.maxStack = Math.max(this.maxStack, this.tracks.length);
     sfx.waveStart();
     if (stacking) {
       const pct = Math.round((stackBonusMul(this.tracks.length) - 1) * 100);
@@ -739,6 +977,7 @@ export class GameScene extends Phaser.Scene {
     }
     if (this.wave >= TOTAL_WAVES) {
       this.phase = 'won';
+      this.finishRun();
       sfx.win();
       this.banner('VICTORY!', 0xffd54f);
       this.emitHud();
@@ -752,14 +991,35 @@ export class GameScene extends Phaser.Scene {
 
   private lose(): void {
     this.phase = 'lost';
-    if (this.mode === 'endless') {
-      const res = recordEndlessRun(this.wave, this.score);
-      this.best = res.best;
-      this.newBest = res.isNewBest;
-    }
+    this.finishRun();
     sfx.lose();
     this.banner('DEFEATED', 0xef5350);
     this.emitHud();
+  }
+
+  /** Persist the run's records and celebrate any new personal best with
+   *  generated confetti effects (no assets). */
+  private finishRun(): void {
+    const out = recordRunEnd({
+      mode: this.mode,
+      wave: this.wave,
+      score: this.score,
+      maxStack: this.maxStack,
+      evolutions: this.evolutionsThisRun,
+    });
+    this.records = out.records;
+    this.recordLines = out.newBests;
+    if (out.newBests.length > 0) {
+      sfx.record();
+      const confetti = [0xffd54f, 0x4dd0e1, 0xef5350, 0x66bb6a, 0xb388ff];
+      for (let i = 0; i < 7; i++) {
+        this.time.delayedCall(180 * i, () => {
+          const x = BOARD_X + 60 + Math.random() * (COLS * TILE - 120);
+          const y = BOARD_Y + 60 + Math.random() * (ROWS * TILE - 120);
+          this.burst(x, y, confetti[i % confetti.length], 16, 150);
+        });
+      }
+    }
   }
 
   private spawnEnemy(type: EnemyType, mutant: MutantKind | null, wave: number): void {
@@ -914,8 +1174,8 @@ export class GameScene extends Phaser.Scene {
   }
 
   private fire(t: Tower, target: Enemy): void {
-    const def = TOWERS[t.type];
-    const stats = towerStats(t.type, t.level);
+    const def = kindDef(t.type);
+    const stats = def.levels[0];
     t.cooldown = stats.rate;
 
     const muzzleX = t.x + Math.cos(t.angle) * 20;
@@ -923,38 +1183,20 @@ export class GameScene extends Phaser.Scene {
     this.burst(muzzleX, muzzleY, def.color, 4, 60);
     sfx.shoot(t.type);
 
-    if (t.type === 'sniper') {
-      // hitscan beam
-      const beam = this.add.graphics().setDepth(DEPTH.fx);
-      beam.lineStyle(4, 0xfff176, 0.35);
-      beam.beginPath();
-      beam.moveTo(muzzleX, muzzleY);
-      beam.lineTo(target.x, target.y);
-      beam.strokePath();
-      beam.lineStyle(1.5, 0xffffb3, 0.9);
-      beam.beginPath();
-      beam.moveTo(muzzleX, muzzleY);
-      beam.lineTo(target.x, target.y);
-      beam.strokePath();
-      this.tweens.add({ targets: beam, alpha: 0, duration: 110, onComplete: () => beam.destroy() });
-      // recoil
-      this.tweens.add({
-        targets: t.turret,
-        x: t.x - Math.cos(t.angle) * 4,
-        y: t.y - Math.sin(t.angle) * 4,
-        duration: 60,
-        yoyo: true,
-      });
-      this.damageEnemy(target, stats.damage, t);
-      this.burst(target.x, target.y, 0xfff176, 8, 110);
+    if (t.type === 'sniper' || t.type === 'railgun') {
+      this.fireBeam(t, target, stats);
       return;
     }
 
-    const texKey =
-      t.type === 'arrow' ? 'proj-arrow' : t.type === 'cannon' ? 'proj-shell' : 'proj-frost';
+    let texKey: string;
+    if (t.type === 'arrow' || t.type === 'storm') texKey = 'proj-arrow';
+    else if (t.type === 'cannon' || t.type === 'demolisher') texKey = 'proj-shell';
+    else texKey = 'proj-frost';
+    if (t.type === 'storm') texKey = 'proj-bolt';
+    if (t.type === 'demolisher') texKey = 'proj-cluster';
     const sprite = this.add.image(muzzleX, muzzleY, texKey).setDepth(DEPTH.projectile);
-    if (t.type === 'arrow') sprite.setRotation(t.angle);
-    this.projectiles.push({
+    if (t.type === 'arrow' || t.type === 'storm') sprite.setRotation(t.angle);
+    const proj: Projectile = {
       kind: t.type,
       x: muzzleX,
       y: muzzleY,
@@ -969,7 +1211,83 @@ export class GameScene extends Phaser.Scene {
       source: t,
       sprite,
       dead: false,
-    });
+    };
+    if (t.type === 'storm') {
+      // storm arrows fly straight through the line, piercing up to 3 enemies
+      const d = Math.hypot(target.x - t.x, target.y - t.y) || 1;
+      proj.dirX = (target.x - t.x) / d;
+      proj.dirY = (target.y - t.y) / d;
+      proj.pierce = EVOLVED.storm.pierce ?? 3;
+      proj.traveled = 0;
+      proj.maxTravel = stats.range + 60;
+      proj.hitIds = [];
+    }
+    this.projectiles.push(proj);
+  }
+
+  /** Hitscan beam: the sniper's single-target shot, or the railgun's piercing
+   *  line that damages everything along its path. */
+  private fireBeam(t: Tower, target: Enemy, stats: TowerLevelStats): void {
+    const beam = this.add.graphics().setDepth(DEPTH.fx);
+    const recoil = (): void => {
+      this.tweens.add({
+        targets: t.turret,
+        x: t.x - Math.cos(t.angle) * 4,
+        y: t.y - Math.sin(t.angle) * 4,
+        duration: 60,
+        yoyo: true,
+      });
+    };
+    if (t.type === 'railgun') {
+      const ex = t.x + Math.cos(t.angle) * stats.range;
+      const ey = t.y + Math.sin(t.angle) * stats.range;
+      beam.lineStyle(8, 0x7c4dff, 0.3);
+      beam.beginPath();
+      beam.moveTo(t.x, t.y);
+      beam.lineTo(ex, ey);
+      beam.strokePath();
+      beam.lineStyle(2.5, 0xd1c4e9, 0.95);
+      beam.beginPath();
+      beam.moveTo(t.x, t.y);
+      beam.lineTo(ex, ey);
+      beam.strokePath();
+      this.tweens.add({ targets: beam, alpha: 0, duration: 160, onComplete: () => beam.destroy() });
+      recoil();
+      // damage every enemy within the beam's corridor
+      const dx = ex - t.x;
+      const dy = ey - t.y;
+      const len2 = dx * dx + dy * dy || 1;
+      for (const e of [...this.enemies]) {
+        if (e.dead) continue;
+        let u = ((e.x - t.x) * dx + (e.y - t.y) * dy) / len2;
+        u = Math.max(0, Math.min(1, u));
+        const px = t.x + u * dx;
+        const py = t.y + u * dy;
+        const ddx = e.x - px;
+        const ddy = e.y - py;
+        const rr = 10 + e.radius;
+        if (ddx * ddx + ddy * ddy <= rr * rr) {
+          this.damageEnemy(e, stats.damage, t);
+          this.burst(e.x, e.y, 0xb388ff, 6, 100);
+        }
+      }
+      return;
+    }
+    // sniper: single-target beam
+    beam.lineStyle(4, 0xfff176, 0.35);
+    beam.beginPath();
+    beam.moveTo(t.x + Math.cos(t.angle) * 20, t.y + Math.sin(t.angle) * 20);
+    beam.lineTo(target.x, target.y);
+    beam.strokePath();
+    beam.lineStyle(1.5, 0xffffb3, 0.9);
+    beam.beginPath();
+    beam.moveTo(t.x + Math.cos(t.angle) * 20, t.y + Math.sin(t.angle) * 20);
+    beam.lineTo(target.x, target.y);
+    beam.strokePath();
+    this.tweens.add({ targets: beam, alpha: 0, duration: 110, onComplete: () => beam.destroy() });
+    recoil();
+    this.damageEnemy(target, stats.damage, t);
+    this.burst(target.x, target.y, 0xfff176, 8, 110);
   }
 
   private damageEnemy(e: Enemy, amount: number, source: Tower | null): void {
@@ -1032,9 +1350,16 @@ export class GameScene extends Phaser.Scene {
     this.enemies = this.enemies.filter((x) => x !== e);
   }
 
-  private explode(x: number, y: number, radius: number, damage: number, source: Tower | null): void {
+  private explode(
+    x: number,
+    y: number,
+    radius: number,
+    damage: number,
+    source: Tower | null,
+    shake = true,
+  ): void {
     sfx.explosion();
-    this.cameras.main.shake(90, 0.004);
+    if (shake) this.cameras.main.shake(90, 0.004);
     this.ringFx(x, y, 0xffab40, radius);
     this.burst(x, y, 0xff7043, 16, 150);
     this.burst(x, y, 0x9e9e9e, 8, 90);
@@ -1142,7 +1467,8 @@ export class GameScene extends Phaser.Scene {
 
     if (this.selectedTower) {
       const t = this.selectedTower;
-      const stats = towerStats(t.type, t.level);
+      const def = kindDef(t.type);
+      const stats = def.levels[Math.min(t.level, def.levels.length) - 1];
       g.lineStyle(2, 0xffd54f, 0.75);
       g.strokeCircle(t.x, t.y, stats.range);
       g.fillStyle(0xffd54f, 0.07);
@@ -1172,6 +1498,47 @@ export class GameScene extends Phaser.Scene {
       g.fillRect(BOARD_X + this.hoverC * TILE + 2, BOARD_Y + this.hoverR * TILE + 2, TILE - 4, TILE - 4);
       g.lineStyle(2, ok ? 0x66bb6a : 0xef5350, 0.9);
       g.strokeRect(BOARD_X + this.hoverC * TILE + 2, BOARD_Y + this.hoverR * TILE + 2, TILE - 4, TILE - 4);
+    }
+
+    // fusion mode: mark the source and every valid partner on the board
+    if (this.fusionSource) {
+      const src = this.fusionSource;
+      const maxLevel = TOWERS[src.type as TowerType].levels.length;
+      g.lineStyle(2.5, 0xffd54f, 0.95);
+      g.strokeRect(
+        BOARD_X + src.col * TILE + 2,
+        BOARD_Y + src.row * TILE + 2,
+        TILE - 4,
+        TILE - 4,
+      );
+      for (const t of this.towers) {
+        if (t === src || t.type !== src.type || t.level < maxLevel) continue;
+        g.fillStyle(0x66bb6a, 0.14);
+        g.fillRect(
+          BOARD_X + t.col * TILE + 2,
+          BOARD_Y + t.row * TILE + 2,
+          TILE - 4,
+          TILE - 4,
+        );
+        g.lineStyle(3, 0x66bb6a, 0.95);
+        g.strokeRect(
+          BOARD_X + t.col * TILE + 2,
+          BOARD_Y + t.row * TILE + 2,
+          TILE - 4,
+          TILE - 4,
+        );
+      }
+    }
+
+    // meteor aiming: the impact-area indicator follows the pointer
+    if (this.aiming && this.aimX >= 0) {
+      g.lineStyle(2.5, 0xff7043, 0.95);
+      g.strokeCircle(this.aimX, this.aimY, METEOR_RADIUS);
+      g.fillStyle(0xff7043, 0.12);
+      g.fillCircle(this.aimX, this.aimY, METEOR_RADIUS);
+      g.lineStyle(1.5, 0xffd54f, 0.9);
+      g.lineBetween(this.aimX - 14, this.aimY, this.aimX + 14, this.aimY);
+      g.lineBetween(this.aimX, this.aimY - 14, this.aimX, this.aimY + 14);
     }
   }
 
@@ -1218,6 +1585,119 @@ export class GameScene extends Phaser.Scene {
     this.bestiaryOpen = !this.bestiaryOpen;
     sfx.click();
     this.emitHud();
+  }
+
+  // ---- active abilities ---------------------------------------------------------
+
+  /** Ability bar tap: Meteor enters aiming mode (the next board tap is the
+   *  impact), Glacial Call and Overcharge fire immediately. Gold cost +
+   *  cooldown gate every use; re-tapping Meteor (or Esc / right-click)
+   *  cancels the aim. */
+  private useAbility(key: AbilityKey): void {
+    if (this.paused) return;
+    if (this.phase === 'won' || this.phase === 'lost') return;
+    // re-tap the meteor button while aiming: cancel
+    if (this.aiming && key === 'meteor') {
+      this.aiming = false;
+      this.refreshOverlay();
+      this.emitHud();
+      return;
+    }
+    const def = ABILITIES[key];
+    const cx = BOARD_X + (COLS * TILE) / 2;
+    const cy = BOARD_Y + (ROWS * TILE) / 2;
+    if (this.abilityCd[key] > 0) {
+      sfx.deny();
+      this.floatText(cx, cy, 'Not ready yet', '#ef5350');
+      return;
+    }
+    if (this.gold < def.cost) {
+      sfx.deny();
+      this.floatText(cx, cy, 'Need gold', '#ef5350');
+      return;
+    }
+    if (key === 'meteor') {
+      // clear any placement/fusion context, then enter aiming mode
+      this.placing = null;
+      this.ghost.setVisible(false);
+      this.fusionSource = null;
+      this.deselect();
+      this.aiming = true;
+      this.aimX = -1;
+      this.aimY = -1;
+      sfx.click();
+      this.refreshOverlay();
+      this.emitHud();
+      return;
+    }
+    this.gold -= def.cost;
+    this.abilityCd[key] = def.cooldown;
+    sfx.ability();
+    if (key === 'glacial') {
+      const now = this.time.now;
+      for (const e of this.enemies) {
+        e.slowUntil = Math.max(e.slowUntil, now + GLACIAL_DURATION * 1000);
+        e.slowPct = Math.max(e.slowPct, GLACIAL_SLOW);
+      }
+      this.ringFx(cx, cy, 0x81d4fa, 220);
+      this.ringFx(cx, cy, 0xe1f5fe, 130);
+      this.banner('GLACIAL CALL', 0x81d4fa);
+    }
+    if (key === 'overcharge') {
+      this.overchargeLeft = OVERCHARGE_DURATION;
+      for (const t of this.towers) {
+        t.turret.setTint(0xffe082);
+        this.ringFx(t.x, t.y, 0xffd54f, 36);
+      }
+      this.banner('OVERCHARGE!', 0xffd54f);
+    }
+    this.refreshOverlay();
+    this.emitHud();
+  }
+
+  /** Meteor impact: wave-scaled area damage at the aimed point (hits flying
+   *  enemies too — it is called down from orbit). */
+  private castMeteor(x: number, y: number): void {
+    const def = ABILITIES.meteor;
+    this.gold -= def.cost;
+    this.abilityCd.meteor = def.cooldown;
+    this.aiming = false;
+    const dmg = meteorDamage(this.wave);
+    sfx.explosion();
+    this.cameras.main.shake(220, 0.012);
+    this.ringFx(x, y, 0xff7043, METEOR_RADIUS);
+    this.ringFx(x, y, 0xffd54f, METEOR_RADIUS * 0.6);
+    this.burst(x, y, 0xff7043, 26, 190);
+    this.burst(x, y, 0x9e9e9e, 12, 120);
+    for (const e of [...this.enemies]) {
+      if (e.dead) continue;
+      const dx = e.x - x;
+      const dy = e.y - y;
+      const rr = METEOR_RADIUS + e.radius;
+      if (dx * dx + dy * dy <= rr * rr) {
+        this.damageEnemy(e, dmg, null);
+      }
+    }
+    this.floatText(x, y - 30, `-${dmg}`, '#ff8a65');
+    this.refreshOverlay();
+    this.emitHud();
+  }
+
+  /** Glacial Prison's periodic full-freeze pulse: everything in range stops
+   *  solid for a brief moment. */
+  private glacialPulse(t: Tower, range: number): void {
+    this.ringFx(t.x, t.y, 0x40c4ff, range);
+    const dur = (EVOLVED.glacial.pulseDur ?? 1.2) * 1000;
+    const now = this.time.now;
+    for (const e of this.enemies) {
+      if (e.dead) continue;
+      const dx = e.x - t.x;
+      const dy = e.y - t.y;
+      if (dx * dx + dy * dy > (range + e.radius) * (range + e.radius)) continue;
+      e.slowUntil = Math.max(e.slowUntil, now + dur);
+      e.slowPct = 1;
+      this.burst(e.x, e.y, 0x81d4fa, 4, 60);
+    }
   }
 
   // ---- pause ---------------------------------------------------------------------
@@ -1294,8 +1774,8 @@ export class GameScene extends Phaser.Scene {
       totalWaves: TOTAL_WAVES,
       mode: this.mode,
       score: this.score,
-      best: this.best,
-      newBest: this.newBest,
+      records: this.records,
+      recordLines: this.recordLines,
       phase: this.phase,
       bestiary: this.bestiaryOpen,
       activeWaves: this.tracks.length,
@@ -1307,6 +1787,34 @@ export class GameScene extends Phaser.Scene {
       paused: this.paused,
       placing: this.placing,
       selected: this.selectedInfo(),
+      fusion: this.fusionSource
+        ? {
+            type: this.fusionSource.type as TowerType,
+            name: TOWERS[this.fusionSource.type as TowerType].name,
+            cost: FUSION_COST[this.fusionSource.type as TowerType],
+          }
+        : null,
+      abilities: {
+        meteor: {
+          cost: ABILITIES.meteor.cost,
+          cooldownLeft: this.abilityCd.meteor,
+          cooldownTotal: ABILITIES.meteor.cooldown,
+          active: false,
+        },
+        glacial: {
+          cost: ABILITIES.glacial.cost,
+          cooldownLeft: this.abilityCd.glacial,
+          cooldownTotal: ABILITIES.glacial.cooldown,
+          active: false,
+        },
+        overcharge: {
+          cost: ABILITIES.overcharge.cost,
+          cooldownLeft: this.abilityCd.overcharge,
+          cooldownTotal: ABILITIES.overcharge.cooldown,
+          active: this.overchargeLeft > 0,
+        },
+      },
+      aiming: this.aiming,
     };
     this.game.events.emit(HUD_STATE_EVENT, state);
   }
@@ -1329,6 +1837,18 @@ export class GameScene extends Phaser.Scene {
     if (this.phase === 'won' || this.phase === 'lost') {
       this.barGfx.clear();
       return;
+    }
+
+    // ability cooldowns + Overcharge burst window tick with game time
+    // (frozen while paused, exactly like every other timer)
+    this.abilityCd.meteor = Math.max(0, this.abilityCd.meteor - dt);
+    this.abilityCd.glacial = Math.max(0, this.abilityCd.glacial - dt);
+    this.abilityCd.overcharge = Math.max(0, this.abilityCd.overcharge - dt);
+    if (this.overchargeLeft > 0) {
+      this.overchargeLeft = Math.max(0, this.overchargeLeft - dt);
+      if (this.overchargeLeft === 0) {
+        for (const t of this.towers) t.turret.clearTint();
+      }
     }
 
     // intermission countdown
@@ -1420,10 +1940,20 @@ export class GameScene extends Phaser.Scene {
   }
 
   private updateTowers(dt: number): void {
+    // Overcharge burst: every tower fires at double speed while it lasts
+    const rateMul = this.overchargeLeft > 0 ? OVERCHARGE_RATE_MUL : 1;
     for (const t of this.towers) {
-      t.cooldown -= dt;
-      const def = TOWERS[t.type];
-      const stats = towerStats(t.type, t.level);
+      t.cooldown -= dt * rateMul;
+      const def = kindDef(t.type);
+      const stats = def.levels[Math.min(t.level, def.levels.length) - 1];
+      // Glacial Prison: periodic full-freeze pulse
+      if (t.type === 'glacial') {
+        t.pulse -= dt;
+        if (t.pulse <= 0) {
+          t.pulse = EVOLVED.glacial.pulseEvery ?? 6;
+          this.glacialPulse(t, stats.range);
+        }
+      }
       const target = this.findTarget(t, stats.range, def.canHitFlying);
       if (target) {
         const desired = Math.atan2(target.y - t.y, target.x - t.x);
@@ -1440,6 +1970,33 @@ export class GameScene extends Phaser.Scene {
   private updateProjectiles(dt: number): void {
     for (const p of this.projectiles) {
       if (p.dead) continue;
+
+      // storm arrows fly a fixed direction, piercing every enemy they touch
+      if (p.pierce !== undefined && p.dirX !== undefined && p.dirY !== undefined) {
+        p.x += p.dirX * p.speed * dt;
+        p.y += p.dirY * p.speed * dt;
+        p.traveled = (p.traveled ?? 0) + p.speed * dt;
+        p.sprite.setPosition(p.x, p.y);
+        p.sprite.setRotation(Math.atan2(p.dirY, p.dirX));
+        for (const e of this.enemies) {
+          if (e.dead || p.hitIds!.includes(e.id)) continue;
+          const dx = e.x - p.x;
+          const dy = e.y - p.y;
+          const rr = e.radius + 10;
+          if (dx * dx + dy * dy > rr * rr) continue;
+          p.hitIds!.push(e.id);
+          this.damageEnemy(e, p.damage, p.source);
+          this.burst(p.x, p.y, 0x80deea, 5, 80);
+          p.pierce -= 1;
+          if (p.pierce <= 0) break;
+        }
+        if ((p.pierce ?? 0) <= 0 || (p.traveled ?? 0) >= (p.maxTravel ?? 0)) {
+          p.dead = true;
+          p.sprite.destroy();
+        }
+        continue;
+      }
+
       const target = this.enemies.find((e) => e.id === p.targetId && !e.dead);
       if (target) {
         p.lastTx = target.x;
@@ -1455,6 +2012,19 @@ export class GameScene extends Phaser.Scene {
         p.sprite.destroy();
         if (p.kind === 'cannon') {
           this.explode(p.lastTx, p.lastTy, p.splash, p.damage, p.source);
+        } else if (p.kind === 'demolisher') {
+          // cluster shell: the big blast plus scattered bomblets
+          this.explode(p.lastTx, p.lastTy, p.splash, p.damage, p.source, false);
+          const n = EVOLVED.demolisher.bomblets ?? 4;
+          for (let i = 0; i < n; i++) {
+            const a = Math.random() * Math.PI * 2;
+            const rr = p.splash * (0.35 + Math.random() * 0.45);
+            const bx = p.lastTx + Math.cos(a) * rr;
+            const by = p.lastTy + Math.sin(a) * rr;
+            this.time.delayedCall(90 + i * 80, () =>
+              this.explode(bx, by, 44, Math.max(1, Math.round(p.damage * 0.35)), p.source, false),
+            );
+          }
         } else if (target) {
           if (p.slow > 0) {
             target.slowUntil = this.time.now + p.slowDur * 1000;
@@ -1462,7 +2032,13 @@ export class GameScene extends Phaser.Scene {
             this.burst(target.x, target.y, 0x81d4fa, 6, 70);
           }
           this.damageEnemy(target, p.damage, p.source);
-          this.burst(p.lastTx, p.lastTy, p.kind === 'frost' ? 0x81d4fa : 0xffcc80, 5, 80);
+          this.burst(
+            p.lastTx,
+            p.lastTy,
+            p.kind === 'frost' || p.kind === 'glacial' ? 0x81d4fa : 0xffcc80,
+            5,
+            80,
+          );
         } else {
           // target died mid-flight: fizzle out
           this.burst(p.x, p.y, 0xb0bec5, 4, 50);
@@ -1474,7 +2050,7 @@ export class GameScene extends Phaser.Scene {
       p.y += (dy / d) * step;
       p.sprite.setPosition(p.x, p.y);
       if (p.kind === 'arrow') p.sprite.setRotation(Math.atan2(dy, dx));
-      if (p.kind === 'frost') p.sprite.rotation += dt * 6;
+      if (p.kind === 'frost' || p.kind === 'glacial') p.sprite.rotation += dt * 6;
     }
     this.projectiles = this.projectiles.filter((p) => !p.dead);
   }

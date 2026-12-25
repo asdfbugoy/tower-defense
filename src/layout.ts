@@ -67,6 +67,9 @@ export interface PortraitLayout {
   infoH: number;
   waveY: number;
   waveH: number;
+  /** ability bar row (Meteor / Glacial Call / Overcharge) */
+  abY: number;
+  abH: number;
   smY: number;
   smH: number;
 
@@ -135,6 +138,7 @@ function computeLayout(mode: GameMode): Layout {
   const cardGap = 8;
   const infoH = compact ? 100 : 116;
   const waveH = compact ? 46 : 48;
+  const abH = compact ? 36 : 40;
   const smH = compact ? 38 : 40;
 
   const contentH =
@@ -146,6 +150,8 @@ function computeLayout(mode: GameMode): Layout {
     infoH +
     gap +
     waveH +
+    gap +
+    abH +
     gap +
     smH;
   const panelH = padTop + contentH + ins.bottom + padBottom;
@@ -201,6 +207,8 @@ function computeLayout(mode: GameMode): Layout {
     infoH: u(infoH),
     waveY: 0, // filled below
     waveH: u(waveH),
+    abY: 0, // filled below
+    abH: u(abH),
     smY: 0,
     smH: u(smH),
     boardArea: { x: u(areaX), y: u(areaY), w: u(areaW), h: u(areaH) },
@@ -211,12 +219,13 @@ function computeLayout(mode: GameMode): Layout {
   };
 }
 
-// finish dependent rows (wave / speed+mute) once infoY is known
+// finish dependent rows (wave / ability bar / speed+mute) once infoY is known
 function finalize(layout: Layout): Layout {
   if (layout.mode !== 'portrait') return layout;
   const p = layout;
   p.waveY = p.infoY + p.infoH + p.gap;
-  p.smY = p.waveY + p.waveH + p.gap;
+  p.abY = p.waveY + p.waveH + p.gap;
+  p.smY = p.abY + p.abH + p.gap;
   return p;
 }
 

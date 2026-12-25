@@ -1,4 +1,15 @@
 export type TowerType = 'arrow' | 'cannon' | 'frost' | 'sniper';
+
+/** Endgame tower fusion: the evolved fourth form of each base tower type.
+ *  Two max-level towers of the same type fuse into one of these. */
+export type EvolvedType = 'storm' | 'demolisher' | 'glacial' | 'railgun';
+
+/** Any tower kind: a base buildable type or an evolved fusion form. */
+export type TowerKind = TowerType | EvolvedType;
+
+/** The three active abilities on the HUD ability bar. */
+export type AbilityKey = 'meteor' | 'glacial' | 'overcharge';
+
 export type EnemyType = 'normal' | 'fast' | 'tank' | 'flying' | 'boss';
 export type Phase = 'build' | 'wave' | 'won' | 'lost';
 
@@ -65,10 +76,12 @@ export interface EnemyDef {
 
 export interface SelectedTowerInfo {
   id: number;
-  type: TowerType;
+  type: TowerKind;
   name: string;
   level: number;
   maxLevel: number;
+  /** true for an evolved fusion form (single level-4 form, no upgrades) */
+  evolved: boolean;
   damage: number;
   range: number;
   /** shots per second */
@@ -76,9 +89,51 @@ export interface SelectedTowerInfo {
   splash?: number;
   slow?: number;
   slowDur?: number;
+  /** one-line behavior note for an evolved form */
+  special?: string;
   kills: number;
   upgradeCost: number | null;
+  /** true when this tower is a max-level base tower (fusion candidate) */
+  canFuse: boolean;
+  /** gold cost of fusing this tower with another maxed same-type tower */
+  fuseCost: number | null;
+  /** another maxed same-type tower exists on the board right now */
+  hasFusePair: boolean;
   sellValue: number;
+}
+
+/** Persisted personal bests (localStorage). Wave/score are endless-mode
+ *  records; stack depth and evolutions are earned in any mode. */
+export interface Records {
+  /** best wave reached in Endless */
+  bestWave: number;
+  /** best score in Endless (ties broken by wave) */
+  bestScore: number;
+  /** deepest wave stack achieved in a single run (any mode) */
+  bestStack: number;
+  /** most evolutions fused in a single run (any mode) */
+  bestEvolutions: number;
+  /** evolved forms discovered so far (persisted on first fusion, any run) */
+  discovered: EvolvedType[];
+}
+
+/** Live state of one ability button. */
+export interface AbilityHudState {
+  cost: number;
+  /** seconds of cooldown remaining (0 = off cooldown) */
+  cooldownLeft: number;
+  /** full cooldown duration, for the overlay ratio */
+  cooldownTotal: number;
+  /** true while the ability's effect window is active */
+  active: boolean;
+}
+
+/** Fusion mode: a maxed source tower is waiting for its partner. */
+export interface FusionHudState {
+  /** base tower type both halves must be */
+  type: TowerType;
+  name: string;
+  cost: number;
 }
 
 export interface HudState {
@@ -90,10 +145,10 @@ export interface HudState {
   mode: GameMode;
   /** score accumulated this run (meaningful in endless mode) */
   score: number;
-  /** persisted endless best record, if one exists */
-  best: { wave: number; score: number } | null;
-  /** true when the just-finished endless run beat the persisted best */
-  newBest: boolean;
+  /** persisted personal bests */
+  records: Records;
+  /** personal-best lines earned by the just-finished run (empty mid-run) */
+  recordLines: string[];
   phase: Phase;
   /** true while the bestiary overlay is open (game keeps running) */
   bestiary: boolean;
@@ -111,12 +166,20 @@ export interface HudState {
   paused: boolean;
   placing: TowerType | null;
   selected: SelectedTowerInfo | null;
+  /** non-null while fusion mode is active (source tower chosen) */
+  fusion: FusionHudState | null;
+  /** live ability button states */
+  abilities: Record<AbilityKey, AbilityHudState>;
+  /** true while Meteor aiming mode is active */
+  aiming: boolean;
 }
 
 export type HudCommand =
   | { cmd: 'selectType'; tower: TowerType }
   | { cmd: 'upgrade' }
   | { cmd: 'sell' }
+  | { cmd: 'fuse' }
+  | { cmd: 'ability'; ability: AbilityKey }
   | { cmd: 'deselect' }
   | { cmd: 'startWave' }
   | { cmd: 'toggleSpeed' }

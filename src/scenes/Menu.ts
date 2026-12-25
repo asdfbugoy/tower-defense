@@ -2,7 +2,7 @@ import Phaser from 'phaser';
 import { sfx } from '../audio';
 import { GAME_H, GAME_W } from '../balance';
 import { LAYOUT_EVENT, currentLayout, type PortraitLayout } from '../layout';
-import { loadEndlessBest } from '../records';
+import { loadRecords } from '../records';
 import type { GameMode } from '../types';
 
 const FONT = 'Verdana, Geneva, sans-serif';
@@ -54,22 +54,24 @@ export class MenuScene extends Phaser.Scene {
       })
       .setOrigin(0.5);
 
-    const best = loadEndlessBest();
-    const bestLine = best
-      ? `Endless best  ·  wave ${best.wave}  ·  ${best.score.toLocaleString()} pts`
-      : 'Endless best  ·  no record yet — set one!';
+    const best = loadRecords();
+    const bestLine =
+      best.bestWave > 0 || best.bestScore > 0
+        ? `Endless best  ·  wave ${best.bestWave}  ·  ${best.bestScore.toLocaleString()} pts`
+        : 'Endless best  ·  no record yet — set one!';
     this.add
-      .text(GAME_W / 2, 230, bestLine, {
+      .text(GAME_W / 2, 226, bestLine, {
         fontFamily: FONT,
         fontSize: '15px',
         fontStyle: 'bold',
         color: '#7986cb',
       })
       .setOrigin(0.5);
+    this.recordLine(GAME_W / 2, 250, best, 1, GAME_W - 32);
 
     this.modeCard(
       GAME_W / 2 - 175,
-      296,
+      300,
       300,
       200,
       28,
@@ -141,12 +143,13 @@ export class MenuScene extends Phaser.Scene {
       })
       .setOrigin(0.5);
 
-    const best = loadEndlessBest();
-    const bestLine = best
-      ? `Endless best  ·  wave ${best.wave}  ·  ${best.score.toLocaleString()} pts`
-      : 'Endless best  ·  no record yet — set one!';
+    const best = loadRecords();
+    const bestLine =
+      best.bestWave > 0 || best.bestScore > 0
+        ? `Endless best  ·  wave ${best.bestWave}  ·  ${best.bestScore.toLocaleString()} pts`
+        : 'Endless best  ·  no record yet — set one!';
     this.add
-      .text(W / 2, titleY + 72 * u, bestLine, {
+      .text(W / 2, titleY + 66 * u, bestLine, {
         fontFamily: FONT,
         fontSize: `${Math.round(12.5 * u)}px`,
         fontStyle: 'bold',
@@ -155,13 +158,14 @@ export class MenuScene extends Phaser.Scene {
         wordWrap: { width: W - 32 * u },
       })
       .setOrigin(0.5);
+    this.recordLine(W / 2, titleY + 88 * u, best, u, W - 32 * u);
 
     // mode cards stacked vertically, centered in the space above the footer
     const cardW = Math.min(W - 48 * u, 420 * u);
     const cardH = (p.compact ? 112 : 132) * u;
     const cardGap = 14 * u;
     const footerY = H - p.insets.bottom - 16 * u;
-    const startY = titleY + 72 * u + 44 * u;
+    const startY = titleY + 88 * u + 40 * u;
     const availH = footerY - 24 * u - startY;
     const totalH = 2 * cardH + cardGap;
     const cardsY = startY + Math.max(0, (availH - totalH) / 2);
@@ -211,6 +215,30 @@ export class MenuScene extends Phaser.Scene {
         },
       )
       .setOrigin(0.5, 1);
+  }
+
+  /** Secondary records line: deepest stack, most evolutions, discovered
+   *  evolutions — the record-chasing garnish, kept to one quiet line. */
+  private recordLine(
+    x: number,
+    y: number,
+    rec: ReturnType<typeof loadRecords>,
+    u: number,
+    wrapW: number,
+  ): void {
+    const parts: string[] = [];
+    if (rec.bestStack > 0) parts.push(`Deepest stack ×${rec.bestStack}`);
+    if (rec.bestEvolutions > 0) parts.push(`Most evolutions ×${rec.bestEvolutions}`);
+    parts.push(`Evolutions discovered ${rec.discovered.length}/4`);
+    this.add
+      .text(x, y, parts.join('  ·  '), {
+        fontFamily: FONT,
+        fontSize: `${Math.round(11.5 * u)}px`,
+        color: '#4a5878',
+        align: 'center',
+        wordWrap: { width: wrapW },
+      })
+      .setOrigin(0.5);
   }
 
   private modeCard(

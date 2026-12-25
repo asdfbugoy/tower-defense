@@ -1,4 +1,4 @@
-import type { TowerType } from './types';
+import type { TowerKind } from './types';
 
 interface ToneOpts {
   type?: OscillatorType;
@@ -119,23 +119,50 @@ class Sfx {
     this.tone(140, 0.12, { type: 'sawtooth', vol: 0.15, slide: -40 });
   }
 
-  shoot(type: TowerType): void {
+  shoot(type: TowerKind): void {
     switch (type) {
       case 'arrow':
+      case 'storm':
         this.tone(880, 0.05, { type: 'square', vol: 0.07, slide: -320 });
+        if (type === 'storm') this.tone(1320, 0.04, { type: 'square', vol: 0.04, slide: -500 });
         break;
       case 'cannon':
+      case 'demolisher':
         this.noise(0.14, { vol: 0.28, freq: 200, q: 0.8 });
         this.tone(95, 0.12, { type: 'sine', vol: 0.3, slide: -35 });
         break;
       case 'frost':
+      case 'glacial':
         this.tone(1250, 0.09, { type: 'sine', vol: 0.1, slide: -500 });
         break;
       case 'sniper':
+      case 'railgun':
         this.tone(170, 0.16, { type: 'sawtooth', vol: 0.22, slide: -110 });
         this.noise(0.06, { vol: 0.14, freq: 3000 });
+        if (type === 'railgun') this.tone(2400, 0.1, { type: 'sine', vol: 0.05, slide: -1600 });
         break;
     }
+  }
+
+  /** Tower fusion: rising arpeggio with a shimmer. */
+  fuse(): void {
+    [392, 523, 659, 784, 1047].forEach((f, i) =>
+      this.tone(f, 0.14, { type: 'triangle', vol: 0.2, delay: i * 0.07 }),
+    );
+    this.noise(0.3, { vol: 0.08, freq: 5200, q: 2, delay: 0.2 });
+  }
+
+  /** Active ability cast: a short rising whoosh. */
+  ability(): void {
+    this.tone(330, 0.18, { type: 'sawtooth', vol: 0.14, slide: 440 });
+    this.noise(0.16, { vol: 0.1, freq: 1600, q: 1.2 });
+  }
+
+  /** New personal record fanfare. */
+  record(): void {
+    [523, 659, 784, 1047, 1319].forEach((f, i) =>
+      this.tone(f, 0.2, { type: 'square', vol: 0.14, delay: i * 0.11 }),
+    );
   }
 
   hit(): void {

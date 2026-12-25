@@ -126,6 +126,72 @@ export function buildTextures(scene: Phaser.Scene): void {
     g.strokePoints(pts, true);
   });
 
+  // ---- ability icons (white glyphs read on the dark HUD buttons) -------------
+
+  tex('icon-meteor', 22, 22, () => {
+    // falling rock with a fiery trail
+    g.lineStyle(2.5, 0xff8a65, 0.9);
+    g.beginPath();
+    g.moveTo(3, 3);
+    g.lineTo(12, 12);
+    g.strokePath();
+    g.lineStyle(2, 0xffcc80, 0.8);
+    g.beginPath();
+    g.moveTo(7, 3);
+    g.lineTo(13, 9);
+    g.strokePath();
+    g.fillStyle(0xbf360c, 1);
+    g.fillCircle(15, 15, 5.5);
+    g.fillStyle(0xff7043, 1);
+    g.fillCircle(14, 14, 3.4);
+    g.fillStyle(0xffd54f, 1);
+    g.fillCircle(13.4, 13.4, 1.5);
+  });
+
+  tex('icon-glacial', 22, 22, () => {
+    // six-spoke snowflake
+    g.lineStyle(2, 0xe1f5fe, 1);
+    for (let i = 0; i < 6; i++) {
+      const a = (i * Math.PI) / 3;
+      g.beginPath();
+      g.moveTo(11 - Math.cos(a) * 8, 11 - Math.sin(a) * 8);
+      g.lineTo(11 + Math.cos(a) * 8, 11 + Math.sin(a) * 8);
+      g.strokePath();
+    }
+    g.fillStyle(0x81d4fa, 1);
+    g.fillCircle(11, 11, 3);
+    g.fillStyle(0xffffff, 1);
+    g.fillCircle(11, 11, 1.4);
+  });
+
+  tex('icon-overcharge', 22, 22, () => {
+    // lightning bolt
+    g.fillStyle(0xffd54f, 1);
+    g.fillPoints(
+      [
+        { x: 12.5, y: 1.5 },
+        { x: 4.5, y: 12.5 },
+        { x: 10, y: 12.5 },
+        { x: 8.5, y: 20.5 },
+        { x: 17.5, y: 8.5 },
+        { x: 11.5, y: 8.5 },
+      ],
+      true,
+    );
+    g.lineStyle(1, 0x9c7a1c, 1);
+    g.strokePoints(
+      [
+        { x: 12.5, y: 1.5 },
+        { x: 4.5, y: 12.5 },
+        { x: 10, y: 12.5 },
+        { x: 8.5, y: 20.5 },
+        { x: 17.5, y: 8.5 },
+        { x: 11.5, y: 8.5 },
+      ],
+      true,
+    );
+  });
+
   // ---- mutant badges (float above mutated enemies) --------------------------
   // Each badge is drawn dark-underlay + bright fill so it reads on any terrain.
 
@@ -354,6 +420,125 @@ export function buildTextures(scene: Phaser.Scene): void {
     g.fillCircle(26.5, 10.5, 1.6);
   });
 
+  // ---- evolved turrets (fusion fourth forms: distinct silhouette + tint) -----
+
+  tex('turret-storm', 44, 44, () => {
+    // doubled storm bow: two arcs + crackling bolt arrow, cyan/gold
+    g.fillStyle(0x006064, 1);
+    g.fillCircle(20, 22, 13);
+    g.fillStyle(0x00838f, 1);
+    g.fillCircle(20, 22, 10);
+    g.lineStyle(3, 0x26c6da, 1);
+    g.beginPath();
+    g.arc(18, 22, 14, -Math.PI * 0.46, Math.PI * 0.46);
+    g.strokePath();
+    g.lineStyle(2, 0x80deea, 0.95);
+    g.beginPath();
+    g.arc(21, 22, 11, -Math.PI * 0.42, Math.PI * 0.42);
+    g.strokePath();
+    // bowstring
+    g.lineStyle(1.5, 0xe0f7fa, 1);
+    g.beginPath();
+    g.moveTo(29, 13);
+    g.lineTo(29, 31);
+    g.strokePath();
+    // bolt arrow with a crackle
+    g.lineStyle(2.5, 0xffd54f, 1);
+    g.beginPath();
+    g.moveTo(13, 22);
+    g.lineTo(30, 22);
+    g.strokePath();
+    g.fillStyle(0xffd54f, 1);
+    g.fillTriangle(30, 18, 30, 26, 37, 22);
+    g.lineStyle(1.5, 0xfff176, 0.9);
+    g.beginPath();
+    g.moveTo(16, 18);
+    g.lineTo(19, 22);
+    g.lineTo(16, 26);
+    g.strokePath();
+  });
+
+  tex('turret-demolisher', 48, 44, () => {
+    // wide mortar drum with twin stubby barrels, hot orange accents
+    g.fillStyle(0x4e342e, 1);
+    g.fillCircle(18, 24, 14);
+    g.fillStyle(0x6d4c41, 1);
+    g.fillCircle(18, 24, 11);
+    // ammo drum
+    g.fillStyle(0x3e2723, 1);
+    g.fillCircle(18, 24, 6);
+    g.fillStyle(0xff8a65, 1);
+    g.fillCircle(18, 24, 3);
+    // twin barrels facing right
+    g.fillStyle(0x263238, 1);
+    g.fillRect(18, 14, 24, 7);
+    g.fillRect(18, 25, 24, 7);
+    g.fillStyle(0x455a64, 1);
+    g.fillRect(38, 12.5, 6, 10);
+    g.fillRect(38, 23.5, 6, 10);
+    // muzzle glow
+    g.fillStyle(0xff7043, 1);
+    g.fillCircle(43, 17.5, 2.2);
+    g.fillCircle(43, 28.5, 2.2);
+  });
+
+  tex('turret-glacial', 44, 44, () => {
+    // ice prison: big crystal sealed inside a frozen ring
+    g.lineStyle(3, 0x0277bd, 0.9);
+    g.strokeCircle(22, 22, 17);
+    g.lineStyle(1.5, 0x81d4fa, 0.9);
+    g.strokeCircle(22, 22, 13.5);
+    // ring spikes
+    g.fillStyle(0x4fc3f7, 1);
+    for (let i = 0; i < 6; i++) {
+      const a = (i * Math.PI) / 3;
+      const cx = 22 + Math.cos(a) * 17;
+      const cy = 22 + Math.sin(a) * 17;
+      g.fillTriangle(
+        cx - 2.5,
+        cy - 2.5,
+        cx + 2.5,
+        cy - 2.5,
+        cx + Math.cos(a) * 4,
+        cy + Math.sin(a) * 4,
+      );
+    }
+    // central crystal
+    g.fillStyle(0x0288d1, 1);
+    g.fillTriangle(22, 8, 32, 22, 22, 36);
+    g.fillTriangle(22, 8, 12, 22, 22, 36);
+    g.fillStyle(0x4fc3f7, 1);
+    g.fillTriangle(22, 12, 28, 22, 22, 32);
+    g.fillTriangle(22, 12, 16, 22, 22, 32);
+    g.fillStyle(0xe1f5fe, 1);
+    g.fillCircle(22, 22, 3.2);
+  });
+
+  tex('turret-railgun', 52, 40, () => {
+    // railgun: twin rails with glow coils, violet energy
+    g.fillStyle(0x311b92, 1);
+    g.fillCircle(14, 20, 12);
+    g.fillStyle(0x4527a0, 1);
+    g.fillCircle(14, 20, 9);
+    // twin rails facing right
+    g.fillStyle(0x1a1033, 1);
+    g.fillRect(12, 13, 34, 4);
+    g.fillRect(12, 23, 34, 4);
+    // coils
+    g.fillStyle(0xb388ff, 1);
+    g.fillRect(22, 12, 3.5, 16);
+    g.fillRect(31, 12, 3.5, 16);
+    g.fillRect(40, 12, 3.5, 16);
+    // energy charge at the muzzle
+    g.fillStyle(0xd1c4e9, 1);
+    g.fillCircle(47, 20, 3.4);
+    g.fillStyle(0xffffff, 1);
+    g.fillCircle(47, 20, 1.6);
+    // power cell
+    g.fillStyle(0x7c4dff, 1);
+    g.fillCircle(14, 20, 4);
+  });
+
   // ---- projectiles -----------------------------------------------------------
 
   tex('proj-arrow', 14, 6, () => {
@@ -375,6 +560,24 @@ export function buildTextures(scene: Phaser.Scene): void {
     g.fillCircle(5, 5, 4);
     g.fillStyle(0xe1f5fe, 1);
     g.fillCircle(5, 5, 2);
+  });
+
+  tex('proj-bolt', 16, 6, () => {
+    // storm arrow: gold bolt with a cyan crackle trail
+    g.fillStyle(0x26c6da, 1);
+    g.fillRect(0, 2, 9, 2);
+    g.fillStyle(0xffd54f, 1);
+    g.fillTriangle(8, 0, 8, 6, 16, 3);
+  });
+
+  tex('proj-cluster', 12, 12, () => {
+    // demolisher bomblet: hot orange shell
+    g.fillStyle(0x4e342e, 1);
+    g.fillCircle(6, 6, 5.5);
+    g.fillStyle(0xff8a65, 1);
+    g.fillCircle(6, 6, 3.5);
+    g.fillStyle(0xffd54f, 1);
+    g.fillCircle(5, 5, 1.5);
   });
 
   g.destroy();
