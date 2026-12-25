@@ -224,6 +224,7 @@ export class GameScene extends Phaser.Scene {
       kb.on('keydown-SPACE', () => this.startWave());
       kb.on('keydown-F', () => this.toggleSpeed());
       kb.on('keydown-M', () => this.toggleMute());
+      kb.on('keydown-U', () => this.upgradeSelected());
     }
 
     this.game.events.on(HUD_CMD_EVENT, this.onCommand, this);

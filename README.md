@@ -22,7 +22,8 @@ sound are generated at boot).
 - Pick a tower from the build panel (or keys `1`-`4`), then click/tap a grass
   tile to place it. Right-click or `Esc` cancels.
 - Click a built tower to open its panel: upgrade (3 levels) or sell (70% refund).
-- `Space` starts the next wave, `F` toggles 2x speed, `M` mutes.
+- `Space` starts the next wave, `F` toggles 2x speed, `M` mutes, `U` upgrades the
+  selected tower (same as its panel's upgrade button).
 - Campaign: survive all 20 waves. Bosses arrive on waves 10, 15 and 20.
 - **Mutant Invaders**: some enemies arrive mutated — **Swift** (magenta,
   much faster but fragile), **Bulwark** (amber, slow and heavily armored) or
