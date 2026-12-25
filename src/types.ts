@@ -107,6 +107,8 @@ export interface HudState {
   countdown: number | null;
   speed: number;
   muted: boolean;
+  /** true while the game is paused (P key, pause button, or auto-pause) */
+  paused: boolean;
   placing: TowerType | null;
   selected: SelectedTowerInfo | null;
 }
@@ -120,6 +122,7 @@ export type HudCommand =
   | { cmd: 'toggleSpeed' }
   | { cmd: 'toggleMute' }
   | { cmd: 'toggleBestiary' }
+  | { cmd: 'togglePause' }
   | { cmd: 'restart' }
   | { cmd: 'menu' };
 

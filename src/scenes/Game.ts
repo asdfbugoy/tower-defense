@@ -151,6 +151,11 @@ export class GameScene extends Phaser.Scene {
   private autoCountdown: number | null = null;
   private speed = 1;
   private muted = false;
+  /** pause state: game time is fully frozen while true (P key / pause button / auto-pause) */
+  private paused = false;
+  /** this.time.now when the current pause began; the raw clock keeps running
+   *  while the clock is scaled to 0, so timers keyed to it are shifted back */
+  private pauseAt = 0;
 
   private placing: TowerType | null = null;
   private selectedTower: Tower | null = null;
@@ -201,6 +206,7 @@ export class GameScene extends Phaser.Scene {
     this.placing = null;
     this.selectedTower = null;
     this.bestiaryOpen = false;
+    this.paused = false;
     this.enemies = [];
     this.towers = [];
     this.projectiles = [];
@@ -241,17 +247,26 @@ export class GameScene extends Phaser.Scene {
       kb.on('keydown-U', () => this.upgradeSelected());
       kb.on('keydown-S', () => this.sellSelected());
       kb.on('keydown-B', () => this.toggleBestiary());
+      kb.on('keydown-P', () => this.togglePause());
     }
 
     this.game.events.on(HUD_CMD_EVENT, this.onCommand, this);
     this.game.events.on(HUD_NEED_STATE_EVENT, this.emitHud, this);
     this.game.events.on(LAYOUT_EVENT, this.applyLayout, this);
 
+    // auto-pause safety net: a hidden tab or an unfocused window means the
+    // player got pulled away (call, emergency, bathroom break) — freeze the
+    // game. Resuming is always manual, never automatic.
+    document.addEventListener('visibilitychange', this.onVisibilityChange);
+    window.addEventListener('blur', this.onWindowBlur);
+
     this.events.once(Phaser.Scenes.Events.SHUTDOWN, () => {
       this.game.events.off(HUD_CMD_EVENT, this.onCommand, this);
       this.game.events.off(HUD_NEED_STATE_EVENT, this.emitHud, this);
       this.game.events.off(LAYOUT_EVENT, this.applyLayout, this);
       this.game.canvas.removeEventListener('contextmenu', this.onContextMenu);
+      document.removeEventListener('visibilitychange', this.onVisibilityChange);
+      window.removeEventListener('blur', this.onWindowBlur);
     });
 
     this.applyLayout();
@@ -262,6 +277,14 @@ export class GameScene extends Phaser.Scene {
 
   private onContextMenu = (e: Event): void => {
     e.preventDefault();
+  };
+
+  private onVisibilityChange = (): void => {
+    if (document.hidden) this.autoPause();
+  };
+
+  private onWindowBlur = (): void => {
+    this.autoPause();
   };
 
   // ---- board rendering -----------------------------------------------------
@@ -393,6 +416,7 @@ export class GameScene extends Phaser.Scene {
 
   private onPointerDown(pointer: Phaser.Input.Pointer): void {
     sfx.unlock();
+    if (this.paused) return;
     if (this.phase === 'won' || this.phase === 'lost') return;
     if (pointer.rightButtonDown()) {
       this.cancelAll();
@@ -421,6 +445,7 @@ export class GameScene extends Phaser.Scene {
   }
 
   private onPointerMove(pointer: Phaser.Input.Pointer): void {
+    if (this.paused) return;
     const wp = this.worldPoint(pointer);
     const tile = this.tileAt(wp.x, wp.y);
     const c = tile ? tile.c : -1;
@@ -461,6 +486,9 @@ export class GameScene extends Phaser.Scene {
       case 'toggleBestiary':
         this.toggleBestiary();
         break;
+      case 'togglePause':
+        this.togglePause();
+        break;
       case 'restart':
         // keep the HUD scene alive across the restart; the fresh Game scene
         // re-emits full state, and stopping/restarting it here races with
@@ -477,6 +505,7 @@ export class GameScene extends Phaser.Scene {
   // ---- placement / selection ------------------------------------------------
 
   private setPlacing(type: TowerType | null): void {
+    if (this.paused) return;
     if (this.phase === 'won' || this.phase === 'lost') return;
     this.deselect();
     this.placing = this.placing === type ? null : type;
@@ -599,6 +628,7 @@ export class GameScene extends Phaser.Scene {
   }
 
   private upgradeSelected(): void {
+    if (this.paused) return;
     const t = this.selectedTower;
     if (!t) return;
     const def = TOWERS[t.type];
@@ -627,6 +657,7 @@ export class GameScene extends Phaser.Scene {
   }
 
   private sellSelected(): void {
+    if (this.paused) return;
     const t = this.selectedTower;
     if (!t) return;
     const refund = Math.floor(t.invested * SELL_RATIO);
@@ -662,6 +693,7 @@ export class GameScene extends Phaser.Scene {
    *  parallel: both waves spawn and fight at once for a scaling gold/score
    *  bonus. No cap on stack depth; the risk is the extra pressure. */
   startWave(): void {
+    if (this.paused) return;
     if (this.phase !== 'build' && this.phase !== 'wave') return;
     if (this.mode === 'campaign' && this.wave >= TOTAL_WAVES) return;
     const stacking = this.phase === 'wave';
@@ -1161,6 +1193,7 @@ export class GameScene extends Phaser.Scene {
   // ---- toggles ----------------------------------------------------------------------
 
   private toggleSpeed(): void {
+    if (this.paused) return;
     this.speed = this.speed === 1 ? 2 : 1;
     this.time.timeScale = this.speed;
     this.tweens.timeScale = this.speed;
@@ -1179,11 +1212,61 @@ export class GameScene extends Phaser.Scene {
   }
 
   /** Toggle the bestiary overlay (B key). Purely informational: the game
-   *  keeps running while it is open. */
+   *  keeps running while it is open (and stays readable on top of the pause
+   *  screen when paused). */
   private toggleBestiary(): void {
     this.bestiaryOpen = !this.bestiaryOpen;
     sfx.click();
     this.emitHud();
+  }
+
+  // ---- pause ---------------------------------------------------------------------
+
+  /** Freeze or resume the whole battle. While paused, game time is fully
+   *  frozen: no enemy movement, spawning, wave/stack timers, attack
+   *  cooldowns, intermission countdown or gold accrual. Everything is
+   *  preserved exactly — stacked waves, the speed setting, score, gold and
+   *  bestiary state — and resuming restores the prior speed. */
+  private setPaused(v: boolean, silent = false): void {
+    if (this.phase === 'won' || this.phase === 'lost') return;
+    if (v === this.paused) return;
+    this.paused = v;
+    if (v) {
+      this.pauseAt = this.time.now;
+      // scale the clock and tweens to zero (timer events and tweens stop)
+      // and let update() below short-circuit, so the sim is fully frozen
+      this.time.timeScale = 0;
+      this.tweens.timeScale = 0;
+      this.cameras.main.resetFX();
+    } else {
+      // this.time.now keeps advancing on the raw RAF clock even while the
+      // clock is scaled to 0, so frost-slow / hit-flash timers keyed to it
+      // would expire during a pause: shift them by the paused duration
+      const elapsed = this.time.now - this.pauseAt;
+      if (elapsed > 0) {
+        for (const e of this.enemies) {
+          e.slowUntil += elapsed;
+          e.flashUntil += elapsed;
+        }
+      }
+      this.time.timeScale = this.speed;
+      this.tweens.timeScale = this.speed;
+    }
+    if (!silent) sfx.click();
+    this.emitHud();
+  }
+
+  /** P key / pause button / Resume button: toggle pause during active play. */
+  private togglePause(): void {
+    this.setPaused(!this.paused);
+  }
+
+  /** Safety net for players pulled away unexpectedly (tab hidden, window
+   *  unfocused): pause automatically, silently. Never auto-resumes — the
+   *  player always resumes manually, so they never return mid-wave to
+   *  something they didn't see. */
+  private autoPause(): void {
+    this.setPaused(true, true);
   }
 
   // ---- HUD sync ------------------------------------------------------------------------
@@ -1221,6 +1304,7 @@ export class GameScene extends Phaser.Scene {
       countdown: this.autoCountdown === null ? null : Math.ceil(this.autoCountdown),
       speed: this.speed,
       muted: this.muted,
+      paused: this.paused,
       placing: this.placing,
       selected: this.selectedInfo(),
     };
@@ -1230,6 +1314,9 @@ export class GameScene extends Phaser.Scene {
   // ---- main loop -------------------------------------------------------------------------
 
   update(_time: number, delta: number): void {
+    // paused: the whole simulation is frozen — no movement, spawning, wave
+    // timers, cooldowns, countdown or HUD churn; the last state stays on screen
+    if (this.paused) return;
     const dt = (Math.min(delta, 50) / 1000) * this.speed;
 
     // periodic HUD refresh (countdown text, affordability)

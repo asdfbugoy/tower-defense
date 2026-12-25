@@ -24,10 +24,22 @@ sound are generated at boot).
   panel's **Cancel** button, right-click, or `Esc`.
 - Click a built tower to open its panel: upgrade (3 levels) or sell (70% refund).
 - Every control is tappable — no keyboard required. The bottom row of the
-  build panel holds **Speed**, **Sound**, and a **Bestiary** button (book
-  icon) that opens the enemy info overlay by tap; the overlay has its own
-  **×** close button. Works in both the landscape and the adaptive portrait
+  build panel holds **Speed**, **Sound**, a **Bestiary** button (book icon)
+  that opens the enemy info overlay by tap, and a **Pause** button (the
+  pause glyph ⏸ at the right end); the bestiary overlay has its own **×**
+  close button. Works in both the landscape and the adaptive portrait
   layout.
+- **Pause at any moment**: press `P` or tap the pause button to freeze the
+  battle — enemy movement, spawns, wave and stacked-wave timers, attack
+  cooldowns, gold accrual and the intermission countdown all stop, with no
+  penalty. A **PAUSED** overlay with a big Resume button appears; resume from
+  it, from `P`, or from the pause button (its glyph flips to ▶ while paused).
+  Everything is preserved exactly — stacked waves, the speed setting, the
+  bestiary, score and gold — and the bestiary can still be opened on top of
+  the pause screen. The game also **auto-pauses** whenever the tab or window
+  loses focus or is hidden (an incoming call, a bathroom break, an
+  emergency): resuming is always manual, so you never come back mid-wave to
+  something you didn't see.
 - `Space` starts the next wave, `F` toggles 2x speed, `M` mutes, `U` upgrades the
   selected tower (same as its panel's upgrade button), and `S` sells it (same
   70% refund as the panel's sell button). With nothing selected, `U`/`S` do nothing.

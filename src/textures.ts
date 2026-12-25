@@ -100,6 +100,19 @@ export function buildTextures(scene: Phaser.Scene): void {
     g.strokePath();
   });
 
+  tex('pause', 20, 20, () => {
+    // two-bar pause glyph (white reads on the dark HUD buttons)
+    g.fillStyle(0xffffff, 1);
+    g.fillRoundedRect(3.5, 2.5, 4.6, 15, 1.6);
+    g.fillRoundedRect(11.9, 2.5, 4.6, 15, 1.6);
+  });
+
+  tex('play', 20, 20, () => {
+    // play triangle: the pause button's glyph while the game is paused
+    g.fillStyle(0xffffff, 1);
+    g.fillTriangle(5.5, 2.5, 5.5, 17.5, 17, 10);
+  });
+
   tex('star', 22, 22, () => {
     const pts: Array<{ x: number; y: number }> = [];
     for (let i = 0; i < 10; i++) {

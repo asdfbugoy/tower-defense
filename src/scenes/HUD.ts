@@ -70,6 +70,11 @@ export class HUDScene extends Phaser.Scene {
   private stackText!: Phaser.GameObjects.Text;
   /** bestiary overlay (B key), built once and toggled from HUD state */
   private bestiaryBox!: Phaser.GameObjects.Container;
+  /** its subtitle, reworded while the game is paused */
+  private bestiarySub!: Phaser.GameObjects.Text;
+  /** PAUSED overlay with the big Resume button (depth 90: above the HUD
+   *  controls, below the bestiary so the bestiary stays readable on top) */
+  private pauseBox!: Phaser.GameObjects.Container;
 
   private towerBox!: Phaser.GameObjects.Container;
   private towerTitle!: Phaser.GameObjects.Text;
@@ -83,6 +88,11 @@ export class HUDScene extends Phaser.Scene {
   private muteBtn!: ButtonRef;
   /** opens the bestiary overlay by tap (the B key keeps working) */
   private bestiaryBtn!: ButtonRef;
+  /** pause/resume toggle (the P key's tappable equivalent): icon-only square
+   *  button at the right end of the bottom control row, thumb-reachable */
+  private pauseBtn!: ButtonRef;
+  /** current pause glyph key, so setTexture only runs when it actually flips */
+  private pauseGlyph = 'pause';
 
   private overlay!: Phaser.GameObjects.Container;
   private overlayTitle!: Phaser.GameObjects.Text;
@@ -101,6 +111,7 @@ export class HUDScene extends Phaser.Scene {
     // game objects from a previous run can't leak into the new one.
     this.cards = [];
     this.portrait = currentPortrait();
+    this.pauseGlyph = 'pause';
     if (this.portrait) {
       this.buildPortraitPanel();
       this.buildPortraitCards();
@@ -114,6 +125,7 @@ export class HUDScene extends Phaser.Scene {
     }
     this.buildOverlay();
     this.buildBestiary();
+    this.buildPauseOverlay();
 
     this.game.events.on(HUD_STATE_EVENT, this.applyState, this);
     this.game.events.on(LAYOUT_EVENT, this.onLayoutChange, this);
@@ -422,41 +434,58 @@ export class HUDScene extends Phaser.Scene {
       () => this.send({ cmd: 'startWave' }),
     );
 
-    // bottom control row: speed / mute / bestiary, three even tap targets
-    const thirdW = (INNER_W - 18) / 3;
+    // bottom control row: speed / mute / bestiary / pause — four tap targets,
+    // the pause button a square icon-only glyph at the right end (thumb side)
+    const pauseW = 42;
+    const rowGap = 8;
+    const speedW = 80;
+    const soundW = 80;
+    const bestW = INNER_W - pauseW - 3 * rowGap - speedW - soundW;
     this.speedBtn = this.makeButton(
       INNER_X,
       624,
-      thirdW,
+      speedW,
       42,
       0x37474f,
       0x455a64,
       'Speed 1x',
-      13,
+      12,
       () => this.send({ cmd: 'toggleSpeed' }),
     );
     this.muteBtn = this.makeButton(
-      INNER_X + thirdW + 9,
+      INNER_X + speedW + rowGap,
       624,
-      thirdW,
+      soundW,
       42,
       0x37474f,
       0x455a64,
       'Sound: on',
-      13,
+      12,
       () => this.send({ cmd: 'toggleMute' }),
     );
     this.bestiaryBtn = this.makeButton(
-      INNER_X + 2 * (thirdW + 9),
+      INNER_X + speedW + soundW + 2 * rowGap,
       624,
-      thirdW,
+      bestW,
       42,
       0x37474f,
       0x455a64,
       'Bestiary',
-      13,
+      12,
       () => this.send({ cmd: 'toggleBestiary' }),
       'book',
+    );
+    this.pauseBtn = this.makeButton(
+      INNER_X + speedW + soundW + bestW + 3 * rowGap,
+      624,
+      pauseW,
+      42,
+      0x37474f,
+      0x455a64,
+      '',
+      12,
+      () => this.send({ cmd: 'togglePause' }),
+      'pause',
     );
 
     this.add
@@ -768,12 +797,15 @@ export class HUDScene extends Phaser.Scene {
       Math.round(17 * u),
       () => this.send({ cmd: 'startWave' }),
     );
-    // bottom control row: speed / mute / bestiary, three even tap targets
-    const thirdW = (p.contentW - 2 * p.gap) / 3;
+    // bottom control row: speed / mute / bestiary / pause — four tap targets,
+    // the pause button a square icon-only glyph at the right end (thumb side)
+    const pauseW = p.smH;
+    const rowGap = p.gap;
+    const textW = (p.contentW - pauseW - 3 * rowGap) / 3;
     this.speedBtn = this.makeButton(
       p.contentX,
       p.smY,
-      thirdW,
+      textW,
       p.smH,
       0x37474f,
       0x455a64,
@@ -782,9 +814,9 @@ export class HUDScene extends Phaser.Scene {
       () => this.send({ cmd: 'toggleSpeed' }),
     );
     this.muteBtn = this.makeButton(
-      p.contentX + thirdW + p.gap,
+      p.contentX + textW + rowGap,
       p.smY,
-      thirdW,
+      textW,
       p.smH,
       0x37474f,
       0x455a64,
@@ -793,9 +825,9 @@ export class HUDScene extends Phaser.Scene {
       () => this.send({ cmd: 'toggleMute' }),
     );
     this.bestiaryBtn = this.makeButton(
-      p.contentX + 2 * (thirdW + p.gap),
+      p.contentX + 2 * (textW + rowGap),
       p.smY,
-      thirdW,
+      textW,
       p.smH,
       0x37474f,
       0x455a64,
@@ -803,6 +835,18 @@ export class HUDScene extends Phaser.Scene {
       Math.round(13 * u),
       () => this.send({ cmd: 'toggleBestiary' }),
       'book',
+    );
+    this.pauseBtn = this.makeButton(
+      p.contentX + 3 * (textW + rowGap),
+      p.smY,
+      pauseW,
+      pauseW,
+      0x37474f,
+      0x455a64,
+      '',
+      Math.round(13 * u),
+      () => this.send({ cmd: 'togglePause' }),
+      'pause',
     );
   }
 
@@ -954,9 +998,9 @@ export class HUDScene extends Phaser.Scene {
       return t;
     };
 
-    // title + close hint
+    // title + close hint (the hint is reworded while the game is paused)
     addText(W / 2, y0 + 18 * u, 'BESTIARY', 26, '#ffd54f', { bold: true, originX: 0.5 });
-    addText(
+    this.bestiarySub = addText(
       W / 2,
       y0 + 48 * u,
       '× / B / Esc closes · fight keeps running',
@@ -1062,6 +1106,85 @@ export class HUDScene extends Phaser.Scene {
     this.bestiaryBox.setVisible(false);
   }
 
+  // ---- pause overlay -----------------------------------------------------------
+
+  /**
+   * PAUSED overlay: a clear frozen-game state with a large touch-friendly
+   * Resume button. Sits at depth 90 — above the HUD controls, below the
+   * bestiary (110), so the bestiary stays readable on top of it. The dim is
+   * deliberately non-interactive: the pause button, the bestiary button and
+   * the keyboard (P / B / Esc) keep working while paused, and board taps are
+   * blocked by the Game scene's own paused guard.
+   */
+  private buildPauseOverlay(): void {
+    const p = this.portrait;
+    const W = p ? p.worldW : GAME_W;
+    const H = p ? p.worldH : GAME_H;
+    const u = p ? p.ss : 1;
+
+    const dim = this.add.rectangle(W / 2, H / 2, W, H, 0x000000, 0.66);
+    // portrait: keep the overlay inside the board area above the bottom panel
+    const titleY = p ? p.panelTop * 0.4 : 290;
+    const title = this.add
+      .text(W / 2, titleY, 'PAUSED', {
+        fontFamily: FONT,
+        fontSize: `${Math.round((p ? 46 : 64) * u)}px`,
+        fontStyle: 'bold',
+        color: '#ffd54f',
+        stroke: '#000000',
+        strokeThickness: p ? Math.round(6 * u) : 8,
+      })
+      .setOrigin(0.5);
+    const subText = p
+      ? 'The battle is frozen — take your time.\nResume with the button or the pause button.'
+      : 'The battle is frozen — take your time.\nResume with the button, P, or the pause button.';
+    const sub = this.add
+      .text(W / 2, titleY + 64 * u, subText, {
+        fontFamily: FONT,
+        fontSize: `${Math.round((p ? 14.5 : 17) * u)}px`,
+        color: '#cfd8dc',
+        align: 'center',
+        lineSpacing: 4 * u,
+      })
+      .setOrigin(0.5);
+
+    let btnW: number;
+    let btnH: number;
+    let btnFont: number;
+    if (p) {
+      btnW = Math.min(Math.round(280 * u), W - Math.round(64 * u));
+      btnH = Math.round(54 * u);
+      btnFont = Math.round(17 * u);
+    } else {
+      btnW = 240;
+      btnH = 56;
+      btnFont = 20;
+    }
+    const resume = this.makeButton(
+      W / 2 - btnW / 2,
+      titleY + (p ? 100 : 116) * u,
+      btnW,
+      btnH,
+      0x2e7d32,
+      0x388e3c,
+      'Resume',
+      btnFont,
+      () => this.send({ cmd: 'togglePause' }),
+      'play',
+    );
+
+    const objs: Phaser.GameObjects.GameObject[] = [
+      dim,
+      title,
+      sub,
+      resume.rect,
+      resume.text,
+    ];
+    if (resume.icon) objs.push(resume.icon);
+    this.pauseBox = this.add.container(0, 0, objs).setDepth(90);
+    this.pauseBox.setVisible(false);
+  }
+
   private makeButton(
     x: number,
     y: number,
@@ -1080,18 +1203,20 @@ export class HUDScene extends Phaser.Scene {
       .setInteractive({ useHandCursor: true });
 
     // optional generated-art glyph left of the label; the label centers in
-    // whatever space remains. Sizes scale with the button so the portrait
-    // supersampled layout keeps proportions.
+    // whatever space remains. An empty label makes it an icon-only button
+    // with the glyph centered in the whole button. Sizes scale with the
+    // button so the portrait supersampled layout keeps proportions.
     let icon: Phaser.GameObjects.Image | null = null;
     let textX = x + w / 2;
     if (iconKey) {
       const src = this.textures.get(iconKey).getSourceImage();
       const box = Math.min(h - 10, h * 0.55);
       const pad = h * 0.14;
+      const iconX = label === '' ? x + w / 2 : x + pad + box / 2;
       icon = this.add
-        .image(x + pad + box / 2, y + h / 2, iconKey)
+        .image(iconX, y + h / 2, iconKey)
         .setScale(box / Math.max(src.width, src.height));
-      textX = x + (w + pad + box) / 2;
+      if (label !== '') textX = x + (w + pad + box) / 2;
     }
 
     const text = this.add
@@ -1226,14 +1351,16 @@ export class HUDScene extends Phaser.Scene {
       this.stackText.setText(`×${s.activeWaves} WAVES LIVE · +${s.stackBonusPct}% GOLD`);
     }
 
-    // wave button (and the bestiary button: hidden on the end screen, like
-    // the other in-run controls)
+    // wave button (and the bestiary/pause buttons: hidden on the end screen,
+    // like the other in-run controls)
     const over = s.phase === 'won' || s.phase === 'lost';
     this.waveBtn.rect.setVisible(!over);
     this.waveBtn.text.setVisible(!over);
     this.bestiaryBtn.rect.setVisible(!over);
     this.bestiaryBtn.text.setVisible(!over);
     this.bestiaryBtn.icon?.setVisible(!over);
+    this.pauseBtn.rect.setVisible(!over);
+    this.pauseBtn.icon?.setVisible(!over);
     if (!over) {
       if (s.phase === 'wave') {
         // stacking: another wave can be summoned in parallel for bonus gold
@@ -1258,8 +1385,21 @@ export class HUDScene extends Phaser.Scene {
     this.speedBtn.setLabel(`Speed ${s.speed}x`);
     this.muteBtn.setLabel(`Sound: ${s.muted ? 'off' : 'on'}`);
 
-    // bestiary overlay (game keeps running while it is open)
+    // bestiary overlay: usable while paused too, on top of the pause screen
     this.bestiaryBox.setVisible(s.bestiary);
+    this.bestiarySub.setText(
+      s.paused
+        ? '× / B / Esc closes · game is paused'
+        : '× / B / Esc closes · fight keeps running',
+    );
+
+    // pause overlay + pause button (the glyph flips to play while paused)
+    this.pauseBox.setVisible(s.paused && !over);
+    const glyph = s.paused ? 'play' : 'pause';
+    if (this.pauseGlyph !== glyph) {
+      this.pauseGlyph = glyph;
+      this.pauseBtn.icon?.setTexture(glyph);
+    }
 
     // end overlay
     this.overlay.setVisible(over);
