@@ -81,8 +81,10 @@ sound are generated at boot).
   the field), the start-wave control can be triggered again — the button now
   reads "Stack Wave" and `Space` works too — summoning the next wave in
   parallel. Every wave stacked on top of the live one adds **+25% gold and
-  score** from kills and wave-clear bonuses, with no cap on stack depth: more
-  reward, but also more enemies pressing all at once. The HUD shows how many
+  score** from kills and wave-clear bonuses, diminishing to **+3% per wave
+  beyond depth 20**: deep stacks still pay meaningfully, but the reward curve
+  stays under control. More reward, but also more enemies pressing all at
+  once. The HUD shows how many
   waves are live and the bonus they pay. Works in Campaign and Endless;
   stacking advances through the 20-wave campaign sequence and the win
   condition (survive all 20) is unchanged.

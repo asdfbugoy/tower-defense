@@ -295,7 +295,12 @@ export class GameScene extends Phaser.Scene {
         if (this.bestiaryOpen) this.toggleBestiary();
         else this.cancelAll();
       });
-      kb.on('keydown-SPACE', () => this.startWave());
+      kb.on('keydown-SPACE', (ev: KeyboardEvent) => {
+        // Browsers fire keydown repeatedly while a key is held; one physical
+        // press should stack exactly one wave, so ignore auto-repeat.
+        if (ev.repeat) return;
+        this.startWave();
+      });
       kb.on('keydown-F', () => this.toggleSpeed());
       kb.on('keydown-M', () => this.toggleMute());
       kb.on('keydown-U', () => this.upgradeSelected());
@@ -928,7 +933,8 @@ export class GameScene extends Phaser.Scene {
 
   /** Start the next wave — or, while a wave is still live, stack it in
    *  parallel: both waves spawn and fight at once for a scaling gold/score
-   *  bonus. No cap on stack depth; the risk is the extra pressure. */
+   *  bonus. Depth is uncapped but the bonus diminishes past depth 20; the
+   *  risk is the extra pressure. */
   startWave(): void {
     if (this.paused) return;
     if (this.phase !== 'build' && this.phase !== 'wave') return;
@@ -1683,8 +1689,8 @@ export class GameScene extends Phaser.Scene {
     this.emitHud();
   }
 
-  /** Glacial Prison's periodic full-freeze pulse: everything in range stops
-   *  solid for a brief moment. */
+  /** Glacial Prison's periodic freeze pulse: everything in range stops solid
+   *  for a brief moment — bosses resist, slowed but not fully locked down. */
   private glacialPulse(t: Tower, range: number): void {
     this.ringFx(t.x, t.y, 0x40c4ff, range);
     const dur = (EVOLVED.glacial.pulseDur ?? 1.2) * 1000;
@@ -1695,7 +1701,8 @@ export class GameScene extends Phaser.Scene {
       const dy = e.y - t.y;
       if (dx * dx + dy * dy > (range + e.radius) * (range + e.radius)) continue;
       e.slowUntil = Math.max(e.slowUntil, now + dur);
-      e.slowPct = 1;
+      // Bosses stay scary: a reduced slow instead of the full freeze.
+      e.slowPct = e.type === 'boss' ? 0.5 : 1;
       this.burst(e.x, e.y, 0x81d4fa, 4, 60);
     }
   }

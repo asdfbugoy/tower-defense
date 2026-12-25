@@ -402,10 +402,18 @@ export function waveBonus(wave: number): number {
  *  Stacking is risk-reward: the bonus is tempting, but every extra wave adds
  *  full enemy pressure on top of the one already on the field. */
 export const STACK_BONUS_PER_WAVE = 0.25;
+/** Diminished per-wave bonus beyond the full-rate stack depth. */
+export const STACK_BONUS_DIMINISHED_PER_WAVE = 0.03;
+/** Stack depth at which the bonus starts diminishing. */
+export const STACK_BONUS_FULL_RATE_DEPTH = 20;
 
-/** Gold/score multiplier for `depth` waves stacked in parallel (depth 1 = none). */
+/** Gold/score multiplier for `depth` waves stacked in parallel (depth 1 = none).
+ *  Full +25%/wave up to depth 20, then diminishes to +3%/wave so deep
+ *  stacks still pay meaningfully without exploding the economy. */
 export function stackBonusMul(depth: number): number {
-  return 1 + Math.max(0, depth - 1) * STACK_BONUS_PER_WAVE;
+  const fullDepth = Math.min(Math.max(0, depth - 1), STACK_BONUS_FULL_RATE_DEPTH - 1);
+  const dimDepth = Math.max(0, depth - STACK_BONUS_FULL_RATE_DEPTH);
+  return 1 + fullDepth * STACK_BONUS_PER_WAVE + dimDepth * STACK_BONUS_DIMINISHED_PER_WAVE;
 }
 
 // ---- mutant invaders ---------------------------------------------------------
