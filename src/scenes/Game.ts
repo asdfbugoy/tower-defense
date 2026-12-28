@@ -188,6 +188,12 @@ export class GameScene extends Phaser.Scene {
   private aiming = false;
   private aimX = -1;
   private aimY = -1;
+  /** id of the touch pointer that owns the pending place/cast confirmation.
+   *  Touch has no hover, so a touch-down only previews and the matching
+   *  touch-up confirms it (place / cast at the release point). Tracking the
+   *  owning pointer id gives single-touch semantics: a stray second finger
+   *  can neither place a tower nor steal the confirmation. */
+  private touchConfirmId: number | null = null;
   /** per-ability cooldowns in seconds (tick with game time; frozen by pause) */
   private abilityCd: Record<AbilityKey, number> = { meteor: 0, glacial: 0, overcharge: 0 };
   /** seconds of Overcharge burst window remaining */
@@ -264,6 +270,11 @@ export class GameScene extends Phaser.Scene {
     this.bestiaryOpen = false;
     this.helpOpen = false;
     this.paused = false;
+    this.touchConfirmId = null;
+    // a scene restart reuses this instance: clear the hover/preview state so
+    // the fresh run never shows the previous run's stale tile highlight
+    this.hoverC = -1;
+    this.hoverR = -1;
     this.enemies = [];
     this.towers = [];
     this.projectiles = [];
@@ -286,6 +297,7 @@ export class GameScene extends Phaser.Scene {
 
     this.input.on('pointerdown', this.onPointerDown, this);
     this.input.on('pointermove', this.onPointerMove, this);
+    this.input.on('pointerup', this.onPointerUp, this);
     this.game.canvas.addEventListener('contextmenu', this.onContextMenu);
 
     const kb = this.input.keyboard;
@@ -501,6 +513,14 @@ export class GameScene extends Phaser.Scene {
 
     // meteor aiming: the next board tap is the impact point
     if (this.aiming) {
+      if (pointer.wasTouch) {
+        // touch: preview the impact area under the finger now, cast on lift
+        if (this.touchConfirmId === null) this.touchConfirmId = pointer.id;
+        this.aimX = wp.x;
+        this.aimY = wp.y;
+        this.refreshOverlay();
+        return;
+      }
       this.castMeteor(wp.x, wp.y);
       return;
     }
@@ -530,6 +550,17 @@ export class GameScene extends Phaser.Scene {
         this.selectTower(existing);
         return;
       }
+      if (pointer.wasTouch) {
+        // touch: preview the tile under the finger now, place on lift. The
+        // preview can be dragged to another tile first, and releasing off the
+        // board cancels the placement (see onPointerUp).
+        if (this.touchConfirmId === null) this.touchConfirmId = pointer.id;
+        this.hoverC = tile.c;
+        this.hoverR = tile.r;
+        this.refreshOverlay();
+        this.updateGhost();
+        return;
+      }
       this.tryPlace(tile.c, tile.r);
       return;
     }
@@ -542,6 +573,12 @@ export class GameScene extends Phaser.Scene {
 
   private onPointerMove(pointer: Phaser.Input.Pointer): void {
     if (this.paused) return;
+    // a drag that started on a HUD card never fires pointerdown in this
+    // scene, so adopt the first touch pointer that reaches the board as the
+    // one that will confirm the placement on lift
+    if (pointer.wasTouch && this.touchConfirmId === null) {
+      this.touchConfirmId = pointer.id;
+    }
     const wp = this.worldPoint(pointer);
     // meteor aiming: the impact indicator follows the pointer continuously
     if (this.aiming) {
@@ -555,6 +592,40 @@ export class GameScene extends Phaser.Scene {
     if (c !== this.hoverC || r !== this.hoverR) {
       this.hoverC = c;
       this.hoverR = r;
+      this.refreshOverlay();
+    }
+    this.updateGhost();
+  }
+
+  /** Touch confirmation: the place/cast previewed under the finger on
+   *  touch-down commits on lift, at the tile the finger actually released
+   *  over. Dragging the preview to another tile moves the placement; lifting
+   *  off the board cancels it (placement/aiming mode stays armed). Mouse
+   *  pointers keep their instant pointer-down behavior untouched. */
+  private onPointerUp(pointer: Phaser.Input.Pointer): void {
+    if (!pointer.wasTouch) return;
+    // only the pointer that owns the pending confirmation may commit it
+    if (this.touchConfirmId !== null && pointer.id !== this.touchConfirmId) return;
+    this.touchConfirmId = null;
+    if (this.paused) return;
+    if (this.phase === 'won' || this.phase === 'lost') return;
+
+    const wp = this.worldPoint(pointer);
+    const inside = wp.x < PANEL_X && wp.y >= BOARD_Y && wp.y <= BOARD_Y + ROWS * TILE;
+
+    if (this.aiming) {
+      // release on the board: cast; off the board: keep aiming armed
+      if (inside) this.castMeteor(wp.x, wp.y);
+    } else if (this.placing && inside) {
+      const tile = this.tileAt(wp.x, wp.y);
+      if (tile) this.tryPlace(tile.c, tile.r);
+    }
+
+    // touch has no hover: never leave a stale ghost or tile highlight behind
+    // after the finger lifts
+    if (this.hoverC !== -1 || this.hoverR !== -1) {
+      this.hoverC = -1;
+      this.hoverR = -1;
       this.refreshOverlay();
     }
     this.updateGhost();

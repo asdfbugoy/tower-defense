@@ -368,7 +368,7 @@ export class HUDScene extends Phaser.Scene {
     const placeHint = this.add.text(
       INNER_X,
       y0 + 120,
-      'Tap a grass tile to build.\nRetap the card, tap Cancel,\nright-click, or Esc.',
+      'Tap or drag onto a grass tile.\nRetap the card, tap Cancel,\nright-click, or Esc.',
       {
         fontFamily: FONT,
         fontSize: '13px',
@@ -802,7 +802,7 @@ export class HUDScene extends Phaser.Scene {
     // tap-only cancel path: Cancel button pinned bottom-right of the info
     // slot, with the hint text centered beside it
     const cancelW = 88 * u;
-    const cancelH = (p.compact ? 34 : 38) * u;
+    const cancelH = (p.compact ? 40 : 44) * u;
     const cancelBtn = this.makeButton(
       x0 + w - cancelW,
       y0 + p.infoH - cancelH - 2 * u,
@@ -817,7 +817,7 @@ export class HUDScene extends Phaser.Scene {
     const placeHint = this.add.text(
       x0,
       y0 + p.infoH - cancelH / 2 - 2 * u,
-      'Tap a grass tile to build.\nRetap the card or tap Cancel.',
+      'Tap or drag onto a grass tile.\nRetap the card or tap Cancel.',
       {
         fontFamily: FONT,
         fontSize: `${Math.round(11.5 * u)}px`,
@@ -1579,8 +1579,8 @@ export class HUDScene extends Phaser.Scene {
       this.placeDesc.setText(def.desc);
       this.placeHint.setText(
         this.portrait
-          ? 'Tap a grass tile to build.\nRetap the card or tap Cancel.'
-          : 'Tap a grass tile to build.\nRetap the card, tap Cancel,\nright-click, or Esc.',
+          ? 'Tap or drag onto a grass tile.\nRetap the card or tap Cancel.'
+          : 'Tap or drag onto a grass tile.\nRetap the card, tap Cancel,\nright-click, or Esc.',
       );
     }
 

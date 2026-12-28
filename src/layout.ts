@@ -141,8 +141,10 @@ function computeLayout(mode: GameMode): Layout {
   const cardGap = 8;
   const infoH = compact ? 100 : 116;
   const waveH = compact ? 46 : 48;
-  const abH = compact ? 36 : 40;
-  const smH = compact ? 38 : 40;
+  // touch-target pass: ability + small-button rows stay >=40px even on short
+  // screens and hit the 44px guideline on regular ones
+  const abH = compact ? 40 : 44;
+  const smH = compact ? 42 : 44;
   const hintH = compact ? 26 : 30;
 
   const contentH =

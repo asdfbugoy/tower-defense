@@ -21,7 +21,7 @@ export const HELP_SECTIONS: HelpSection[] = [
       'U upgrade  ·  S sell  ·  E fuse  (selected tower)',
       'B bestiary  ·  F 2x speed  ·  M mute  ·  P pause',
       'Esc or right-click cancels placement / aiming',
-      'Everything is tappable — fully touch-playable.',
+      'Tap or drag cards onto the board — touch-playable.',
     ],
   },
   {
