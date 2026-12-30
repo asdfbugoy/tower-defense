@@ -13,6 +13,8 @@ interface NoiseOpts {
   freq?: number;
   q?: number;
   delay?: number;
+  /** optional linear ramp target for the bandpass frequency */
+  slideTo?: number;
 }
 
 /**
@@ -25,6 +27,7 @@ class Sfx {
   private ctx: AudioContext | null = null;
   private master: GainNode | null = null;
   private lastCoin = 0;
+  private lastMeow = 0;
   muted = false;
 
   /** Call from a user gesture (pointerdown/keydown) to unlock audio. */
@@ -81,7 +84,10 @@ class Sfx {
     src.buffer = buf;
     const filter = ctx.createBiquadFilter();
     filter.type = 'bandpass';
-    filter.frequency.value = opts.freq ?? 800;
+    filter.frequency.setValueAtTime(opts.freq ?? 800, t0);
+    if (opts.slideTo) {
+      filter.frequency.linearRampToValueAtTime(Math.max(40, opts.slideTo), t0 + dur);
+    }
     filter.Q.value = opts.q ?? 1;
     const gain = ctx.createGain();
     gain.gain.setValueAtTime(opts.vol ?? 0.2, t0);
@@ -99,6 +105,80 @@ class Sfx {
   meow(): void {
     this.tone(480, 0.14, { type: 'sawtooth', vol: 0.09, slide: 340 });
     this.tone(760, 0.2, { type: 'sawtooth', vol: 0.08, slide: -420, delay: 0.12 });
+  }
+
+  /** Cat-theme event sound: a kitten meow when an enemy goes down. Pitch and
+   *  length vary per call (and with the victim's size) so a litter of deaths
+   *  never sounds copied; lightly throttled so stacked waves stay listenable. */
+  kittenMeow(big = false): void {
+    const now = performance.now();
+    if (now - this.lastMeow < 90) return;
+    this.lastMeow = now;
+    const jitter = 0.85 + Math.random() * 0.35;
+    const base = (big ? 420 : 640) * jitter;
+    const dur = big ? 0.26 : 0.16;
+    this.tone(base, dur, { type: 'sawtooth', vol: 0.08, slide: base * 0.55 });
+    this.tone(base * 1.25, dur * 1.3, {
+      type: 'sawtooth',
+      vol: 0.07,
+      slide: -base * 0.6,
+      delay: dur * 0.8,
+    });
+  }
+
+  /** Cat-theme event sound: a contented purr for tower upgrades and fusions.
+   *  A low carrier amplitude-modulated at ~23 Hz reads as a purr rumble. */
+  purr(dur = 1.1): void {
+    if (!this.ready) return;
+    const ctx = this.ctx!;
+    const t0 = ctx.currentTime;
+    // envelope: quick rise, hold, fade out
+    const env = ctx.createGain();
+    env.gain.setValueAtTime(0.0001, t0);
+    env.gain.exponentialRampToValueAtTime(0.5, t0 + 0.09);
+    env.gain.setValueAtTime(0.5, t0 + Math.max(0.1, dur - 0.3));
+    env.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
+    // tremolo: a ~23 Hz LFO gates the carrier into purr pulses
+    const trem = ctx.createGain();
+    trem.gain.value = 0.55;
+    const lfo = ctx.createOscillator();
+    lfo.type = 'sine';
+    lfo.frequency.value = 23;
+    const lfoGain = ctx.createGain();
+    lfoGain.gain.value = 0.45;
+    lfo.connect(lfoGain);
+    lfoGain.connect(trem.gain);
+    // carrier: low sine plus a soft octave harmonic
+    const osc = ctx.createOscillator();
+    osc.type = 'sine';
+    osc.frequency.value = 56;
+    const osc2 = ctx.createOscillator();
+    osc2.type = 'triangle';
+    osc2.frequency.value = 112;
+    const mix = ctx.createGain();
+    mix.gain.value = 0.32;
+    osc.connect(mix);
+    const mix2 = ctx.createGain();
+    mix2.gain.value = 0.1;
+    osc2.connect(mix2);
+    mix.connect(trem);
+    mix2.connect(trem);
+    trem.connect(env);
+    env.connect(this.master!);
+    osc.start(t0);
+    osc2.start(t0);
+    lfo.start(t0);
+    osc.stop(t0 + dur + 0.05);
+    osc2.stop(t0 + dur + 0.05);
+    lfo.stop(t0 + dur + 0.05);
+  }
+
+  /** Cat-theme event sound: a grumpy hiss when the boss arrives — a falling
+   *  noise sssssh over a low growl. */
+  hiss(): void {
+    this.noise(0.55, { vol: 0.24, freq: 3200, slideTo: 900, q: 1.1 });
+    this.noise(0.35, { vol: 0.14, freq: 1500, slideTo: 700, q: 1.2, delay: 0.14 });
+    this.tone(115, 0.45, { type: 'sawtooth', vol: 0.13, slide: -50, delay: 0.05 });
   }
 
   click(): void {

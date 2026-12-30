@@ -257,6 +257,12 @@ export function buildTextures(scene: Phaser.Scene, theme: ThemeName = 'cat'): vo
 
 type TexFn = (key: string, w: number, h: number, draw: () => void) => void;
 
+/** Idle-animation poses for the cat-theme enemies: the base frame plus the
+ *  tail swish, blink and ear twitch variants the Game scene swaps in. */
+type CatPose = 'base' | 'tail' | 'blink' | 'twitch';
+
+const CAT_POSES: readonly CatPose[] = ['base', 'tail', 'blink', 'twitch'];
+
 /** The original (pre-cat-theme) enemy, tower and projectile art. */
 function classicThemeArt(g: Phaser.GameObjects.Graphics, tex: TexFn): void {
   // ---- enemies --------------------------------------------------------------
@@ -614,31 +620,97 @@ function classicThemeArt(g: Phaser.GameObjects.Graphics, tex: TexFn): void {
  */
 function catThemeArt(g: Phaser.GameObjects.Graphics, tex: TexFn): void {
   // ---- enemies: the cat invaders ---------------------------------------------
+  //
+  // Each cat enemy is drawn in four poses at the exact same texture size: the
+  // base frame plus idle-animation variants (tail swish, blink, ear twitch)
+  // that the Game scene swaps in on per-enemy timers. Coats follow the
+  // captain's real cats — orange tabbies, calicos (white with orange and
+  // black patches), and white cats with ginger caps — while every silhouette
+  // and texture size matches the classic theme one-for-one.
 
-  tex('enemy-normal', 34, 34, () => {
-    // Kitten: round orange tabby, same readable circle silhouette
+  const catEnemy = (
+    key: string,
+    w: number,
+    h: number,
+    draw: (pose: CatPose) => void,
+  ): void => {
+    for (const pose of CAT_POSES) {
+      tex(pose === 'base' ? key : `${key}-${pose}`, w, h, () => draw(pose));
+    }
+  };
+
+  /** Happy closed eye: a small downward curve where an open eye would be. */
+  const closedEye = (x: number, y: number, r: number): void => {
+    g.lineStyle(1.4, 0x1b1b1b, 1);
+    g.beginPath();
+    g.arc(x, y, r, Math.PI * 0.15, Math.PI * 0.85);
+    g.strokePath();
+  };
+
+  catEnemy('enemy-normal', 34, 34, (pose) => {
+    // Kitten: round orange tabby with crown + cheek stripes, same readable
+    // circle silhouette as the classic grunt
+    // tail: curled at the right in the base frame, swished left in "tail"
+    g.lineStyle(3, 0xe65100, 1);
+    g.beginPath();
+    if (pose === 'tail') {
+      g.arc(7, 27, 5, Math.PI - 1.4, Math.PI + 0.3);
+    } else {
+      g.arc(27, 27, 5, -0.3, 1.4);
+    }
+    g.strokePath();
+    g.fillStyle(0xffcc80, 1);
+    g.fillCircle(pose === 'tail' ? 6.1 : 27.9, pose === 'tail' ? 32 : 31.9, 1.7);
     // ears
     g.fillStyle(0xe65100, 1);
     g.fillTriangle(6, 12, 10, 1, 16, 8);
-    g.fillTriangle(28, 12, 24, 1, 18, 8);
+    if (pose === 'twitch') {
+      // right ear flicked outward
+      g.fillTriangle(28, 12, 26.5, 1.5, 19, 7);
+    } else {
+      g.fillTriangle(28, 12, 24, 1, 18, 8);
+    }
     g.fillStyle(0xf48fb1, 1);
     g.fillTriangle(8.5, 9.5, 10.5, 3.5, 14, 7.5);
-    g.fillTriangle(25.5, 9.5, 23.5, 3.5, 20, 7.5);
+    if (pose !== 'twitch') g.fillTriangle(25.5, 9.5, 23.5, 3.5, 20, 7.5);
     // body
     g.fillStyle(0xe65100, 1);
     g.fillCircle(17, 19, 14);
     g.fillStyle(0xff9800, 1);
     g.fillCircle(17, 19, 11.5);
+    // tabby stripes: crown mark + cheek lines
+    g.lineStyle(1.8, 0xe65100, 0.95);
+    g.beginPath();
+    g.moveTo(13.5, 8.5);
+    g.lineTo(13, 12);
+    g.moveTo(17, 7.5);
+    g.lineTo(17, 11.5);
+    g.moveTo(20.5, 8.5);
+    g.lineTo(21, 12);
+    g.moveTo(6.5, 17.5);
+    g.lineTo(9.5, 18);
+    g.moveTo(6, 21);
+    g.lineTo(9, 21);
+    g.moveTo(27.5, 17.5);
+    g.lineTo(24.5, 18);
+    g.moveTo(28, 21);
+    g.lineTo(25, 21);
+    g.strokePath();
     // muzzle patch
     g.fillStyle(0xffcc80, 1);
     g.fillEllipse(17, 23, 12, 9);
     // eyes
-    g.fillStyle(0xffffff, 1);
-    g.fillCircle(12.5, 16, 3.2);
-    g.fillCircle(21.5, 16, 3.2);
-    g.fillStyle(0x1b1b1b, 1);
-    g.fillCircle(13.3, 16.4, 1.5);
-    g.fillCircle(22.3, 16.4, 1.5);
+    if (pose === 'blink') {
+      closedEye(12.5, 16, 2.4);
+      closedEye(21.5, 16, 2.4);
+    } else {
+      g.fillStyle(0xffffff, 1);
+      g.fillCircle(12.5, 16, 3.2);
+      g.fillCircle(21.5, 16, 3.2);
+      g.fillStyle(0x1b1b1b, 1);
+      g.fillCircle(13.3, 16.4, 1.5);
+      g.fillCircle(22.3, 16.4, 1.5);
+    }
     // nose
     g.fillStyle(0xf48fb1, 1);
     g.fillTriangle(15.4, 21.2, 18.6, 21.2, 17, 23.2);
@@ -656,151 +728,230 @@ function catThemeArt(g: Phaser.GameObjects.Graphics, tex: TexFn): void {
     g.strokePath();
   });
 
-  tex('enemy-fast', 36, 26, () => {
-    // Zoomie: lanky yellow tabby mid-sprint, tail up at the rear
-    // tail
-    g.fillStyle(0xf57f17, 1);
-    g.fillTriangle(1, 2, 9, 11, 2, 15);
-    // body
-    g.fillStyle(0xf9a825, 1);
+  catEnemy('enemy-fast', 36, 26, (pose) => {
+    // Zoomie: white cat with a ginger cap mid-sprint, ginger tail up at the
+    // rear (swished down in the "tail" frame)
+    g.fillStyle(0xfb8c00, 1);
+    if (pose === 'tail') {
+      g.fillTriangle(1, 13, 9, 12, 2, 23);
+    } else {
+      g.fillTriangle(1, 2, 9, 11, 2, 15);
+    }
+    // body: white with a ginger cap and a lighter ginger back spot
+    g.fillStyle(0xf5f5f5, 1);
     g.fillEllipse(18, 14, 28, 17);
-    g.fillStyle(0xffd54f, 1);
-    g.fillEllipse(18, 14, 23, 12.5);
-    // tabby stripes
-    g.lineStyle(2, 0xf57f17, 0.9);
-    g.beginPath();
-    g.moveTo(12, 7);
-    g.lineTo(11, 12);
-    g.moveTo(17, 6);
-    g.lineTo(16, 11);
-    g.strokePath();
-    // ears
-    g.fillStyle(0xf57f17, 1);
-    g.fillTriangle(22, 8, 25, 1, 28, 8);
-    g.fillTriangle(28, 8, 31, 2, 33, 9);
-    // eyes
     g.fillStyle(0xffffff, 1);
-    g.fillCircle(26, 12, 2.8);
-    g.fillCircle(31.5, 12.5, 2.6);
-    g.fillStyle(0x1b1b1b, 1);
-    g.fillCircle(26.8, 12.3, 1.3);
-    g.fillCircle(32.2, 12.7, 1.2);
+    g.fillEllipse(18, 14, 23, 12.5);
+    g.fillStyle(0xffcc80, 1);
+    g.fillEllipse(13, 9.5, 9, 5.5);
+    g.fillStyle(0xffb74d, 1);
+    g.fillEllipse(27, 8, 11, 6.5);
+    // ears: ginger
+    g.fillStyle(0xfb8c00, 1);
+    g.fillTriangle(22, 8, 25, 1, 28, 8);
+    if (pose === 'twitch') {
+      g.fillTriangle(28, 8, 32.5, 3, 33, 9);
+    } else {
+      g.fillTriangle(28, 8, 31, 2, 33, 9);
+    }
+    // eyes (a faint ring keeps the white sclera readable on the white head)
+    if (pose === 'blink') {
+      closedEye(26, 12, 2.1);
+      closedEye(31.5, 12.5, 2);
+    } else {
+      g.fillStyle(0xffffff, 1);
+      g.fillCircle(26, 12, 2.8);
+      g.fillCircle(31.5, 12.5, 2.6);
+      g.lineStyle(0.8, 0xbdbdbd, 0.9);
+      g.strokeCircle(26, 12, 2.8);
+      g.strokeCircle(31.5, 12.5, 2.6);
+      g.fillStyle(0x1b1b1b, 1);
+      g.fillCircle(26.8, 12.3, 1.3);
+      g.fillCircle(32.2, 12.7, 1.2);
+    }
     // nose
     g.fillStyle(0xf48fb1, 1);
     g.fillTriangle(28, 16, 30.5, 16, 29.2, 17.6);
   });
 
-  tex('enemy-tank', 38, 32, () => {
-    // Chonker: broad grey cat in plate armor, same rounded-rect silhouette
-    // ears
-    g.fillStyle(0x546e7a, 1);
+  catEnemy('enemy-tank', 38, 32, (pose) => {
+    // Chonker: broad fluffy calico — white with an orange and a black patch,
+    // same rounded-rect silhouette as the classic juggernaut
+    // head-fluff tuft between the ears
+    g.fillStyle(0xffffff, 1);
+    g.fillTriangle(15.5, 7, 19, 2, 22.5, 7);
+    // ears: ginger on the orange side, black on the black side
+    g.fillStyle(0xffb74d, 1);
     g.fillTriangle(7, 10, 10, 1, 15, 8);
-    g.fillTriangle(31, 10, 28, 1, 23, 8);
-    // body
-    g.fillStyle(0x455a64, 1);
+    g.fillStyle(0x37474f, 1);
+    if (pose === 'twitch') {
+      g.fillTriangle(31, 10, 29.5, 2, 22, 7);
+    } else {
+      g.fillTriangle(31, 10, 28, 1, 23, 8);
+    }
+    g.fillStyle(0xf48fb1, 1);
+    g.fillTriangle(9, 8, 10.5, 3.5, 13, 7);
+    // body: white with calico patches
+    g.fillStyle(0xeceff1, 1);
     g.fillRoundedRect(2, 5, 34, 25, 8);
-    g.fillStyle(0x78909c, 1);
+    g.fillStyle(0xffffff, 1);
     g.fillRoundedRect(5, 8, 28, 20, 6);
-    // belly patch
-    g.fillStyle(0xb0bec5, 1);
-    g.fillEllipse(19, 22, 16, 10);
-    // tabby stripes
-    g.lineStyle(2, 0x546e7a, 1);
+    g.fillStyle(0xffb74d, 1);
+    g.fillEllipse(11, 13, 12, 10);
+    g.fillStyle(0x37474f, 1);
+    g.fillEllipse(27, 12, 11, 9);
+    g.fillStyle(0xffcc80, 1);
+    g.fillEllipse(28, 24, 7, 5);
+    // tail: ginger nub tucked right in the base frame, swished left in "tail"
+    g.lineStyle(3, 0xffb74d, 1);
     g.beginPath();
-    g.moveTo(12, 8);
-    g.lineTo(12, 14);
-    g.moveTo(19, 7);
-    g.lineTo(19, 13);
-    g.moveTo(26, 8);
-    g.lineTo(26, 14);
+    if (pose === 'tail') {
+      g.arc(7, 26, 4, Math.PI - 1.2, Math.PI + 0.4);
+    } else {
+      g.arc(31, 26, 4, -0.4, 1.2);
+    }
     g.strokePath();
     // unimpressed eyes
-    g.fillStyle(0xffee58, 1);
-    g.fillCircle(13, 15, 2.6);
-    g.fillCircle(25, 15, 2.6);
-    g.fillStyle(0x1b1b1b, 1);
-    g.fillCircle(13.6, 15.3, 1.3);
-    g.fillCircle(25.6, 15.3, 1.3);
+    if (pose === 'blink') {
+      closedEye(13, 15, 2.2);
+      closedEye(25, 15, 2.2);
+    } else {
+      g.fillStyle(0xffee58, 1);
+      g.fillCircle(13, 15, 2.6);
+      g.fillCircle(25, 15, 2.6);
+      g.fillStyle(0x1b1b1b, 1);
+      g.fillCircle(13.6, 15.3, 1.3);
+      g.fillCircle(25.6, 15.3, 1.3);
+    }
     // nose
     g.fillStyle(0xf48fb1, 1);
     g.fillTriangle(17.4, 19, 20.6, 19, 19, 20.8);
   });
 
-  tex('enemy-flying', 40, 30, () => {
-    // Batcat: purple flying cat, bat wings kept from the classic shrieker
+  catEnemy('enemy-flying', 40, 30, (pose) => {
+    // Batcat: tortoiseshell flying cat — dark base mottled with ginger and
+    // amber — bat wings kept from the classic shrieker
     // wings
-    g.fillStyle(0x7b1fa2, 0.95);
+    g.fillStyle(0x4e342e, 0.95);
     g.fillTriangle(2, 2, 18, 13, 12, 27);
     g.fillTriangle(38, 2, 22, 13, 28, 27);
+    // tail flick below the body (mirrored in the "tail" frame)
+    g.lineStyle(2.5, 0x3e2723, 1);
+    g.beginPath();
+    if (pose === 'tail') {
+      g.arc(28, 25, 4, Math.PI - 1.4, Math.PI + 0.2);
+    } else {
+      g.arc(12, 25, 4, -0.2, 1.4);
+    }
+    g.strokePath();
     // ears
-    g.fillStyle(0x6a1b9a, 1);
+    g.fillStyle(0x3e2723, 1);
     g.fillTriangle(13, 10, 15, 2, 19, 8);
-    g.fillTriangle(27, 10, 25, 2, 21, 8);
-    // body
-    g.fillStyle(0x9c27b0, 1);
+    if (pose === 'twitch') {
+      g.fillTriangle(27, 10, 26, 3, 20, 7);
+    } else {
+      g.fillTriangle(27, 10, 25, 2, 21, 8);
+    }
+    // body: dark tortie base with ginger + amber mottling
+    g.fillStyle(0x3e2723, 1);
     g.fillEllipse(20, 16, 21, 16);
-    g.fillStyle(0xba68c8, 1);
+    g.fillStyle(0x4e342e, 1);
     g.fillEllipse(20, 16, 16, 11.5);
+    g.fillStyle(0xe65100, 1);
+    g.fillEllipse(15, 13, 7, 5);
+    g.fillStyle(0xff9800, 1);
+    g.fillEllipse(25, 19, 6, 4.5);
+    g.fillStyle(0xffb300, 1);
+    g.fillEllipse(24, 11, 4, 3);
     // eyes
-    g.fillStyle(0xffffff, 1);
-    g.fillCircle(17, 14, 2.8);
-    g.fillCircle(24, 14, 2.8);
-    g.fillStyle(0x1b1b1b, 1);
-    g.fillCircle(17.8, 14.4, 1.4);
-    g.fillCircle(24.8, 14.4, 1.4);
+    if (pose === 'blink') {
+      closedEye(17, 14, 2.1);
+      closedEye(24, 14, 2.1);
+    } else {
+      g.fillStyle(0xffffff, 1);
+      g.fillCircle(17, 14, 2.8);
+      g.fillCircle(24, 14, 2.8);
+      g.fillStyle(0x1b1b1b, 1);
+      g.fillCircle(17.8, 14.4, 1.4);
+      g.fillCircle(24.8, 14.4, 1.4);
+    }
     // nose
     g.fillStyle(0xf48fb1, 1);
     g.fillTriangle(19, 18, 22, 18, 20.5, 19.8);
   });
 
-  tex('enemy-boss', 72, 72, () => {
-    // Overclaw: huge spiked cat head, same radial-spike silhouette
-    // spikes
-    g.fillStyle(0x7f0000, 1);
+  catEnemy('enemy-boss', 72, 72, (pose) => {
+    // Lord Fluffington: huge fluffy calico head ringed by a cream-and-ginger
+    // ruff collar, same radial-spike silhouette as the classic warlord. The
+    // "tail" frame leans the ruff tufts like a slow fluff sway.
+    const ruffColors = [0xfff3e0, 0xfb8c00, 0xffffff, 0xffb74d];
+    const sway = pose === 'tail' ? 0.09 : 0;
     for (let i = 0; i < 10; i++) {
-      const a = (i / 10) * Math.PI * 2;
+      const a = (i / 10) * Math.PI * 2 + sway;
       const x1 = 36 + Math.cos(a - 0.18) * 24;
       const y1 = 36 + Math.sin(a - 0.18) * 24;
       const x2 = 36 + Math.cos(a + 0.18) * 24;
       const y2 = 36 + Math.sin(a + 0.18) * 24;
       const x3 = 36 + Math.cos(a) * 35;
       const y3 = 36 + Math.sin(a) * 35;
+      g.fillStyle(ruffColors[i % ruffColors.length], 1);
       g.fillTriangle(x1, y1, x2, y2, x3, y3);
     }
-    // big ears
-    g.fillStyle(0xb71c1c, 1);
+    // big ears: ginger on one side, black on the other (calico symmetry)
+    g.fillStyle(0xffb74d, 1);
     g.fillTriangle(16, 22, 22, 2, 32, 14);
-    g.fillTriangle(56, 22, 50, 2, 40, 14);
-    g.fillStyle(0xef9a9a, 1);
+    g.fillStyle(0x37474f, 1);
+    if (pose === 'twitch') {
+      g.fillTriangle(56, 22, 52.5, 3, 38, 13);
+    } else {
+      g.fillTriangle(56, 22, 50, 2, 40, 14);
+    }
+    g.fillStyle(0xf48fb1, 1);
     g.fillTriangle(20, 18, 23, 7, 29, 14);
-    g.fillTriangle(52, 18, 49, 7, 43, 14);
-    // head
-    g.fillStyle(0xb71c1c, 1);
+    g.fillStyle(0xef9a9a, 1);
+    if (pose === 'twitch') {
+      g.fillTriangle(51, 18, 49, 7.5, 42, 13.5);
+    } else {
+      g.fillTriangle(52, 18, 49, 7, 43, 14);
+    }
+    // head: white with calico patches placed clear of the eyes and muzzle
+    g.fillStyle(0xeceff1, 1);
     g.fillCircle(36, 38, 25);
-    g.fillStyle(0xe53935, 1);
+    g.fillStyle(0xffffff, 1);
     g.fillCircle(36, 38, 20);
+    g.fillStyle(0xffb74d, 1);
+    g.fillEllipse(45, 28, 12, 8);
+    g.fillStyle(0x37474f, 1);
+    g.fillEllipse(26, 44, 10, 7);
+    g.fillStyle(0xffcc80, 1);
+    g.fillEllipse(27, 26, 8, 6);
     // angry eyes
-    g.fillStyle(0xffcdd2, 1);
-    g.fillCircle(28, 33, 4.6);
-    g.fillCircle(44, 33, 4.6);
-    g.fillStyle(0x1b1b1b, 1);
-    g.fillCircle(29.4, 33.8, 2.1);
-    g.fillCircle(45.4, 33.8, 2.1);
+    if (pose === 'blink') {
+      closedEye(28, 33, 3.4);
+      closedEye(44, 33, 3.4);
+    } else {
+      g.fillStyle(0xffffff, 1);
+      g.fillCircle(28, 33, 4.6);
+      g.fillCircle(44, 33, 4.6);
+      g.fillStyle(0x1b1b1b, 1);
+      g.fillCircle(29.4, 33.8, 2.1);
+      g.fillCircle(45.4, 33.8, 2.1);
+    }
     // brows
-    g.fillStyle(0x7f0000, 1);
+    g.fillStyle(0x4e342e, 1);
     g.fillTriangle(22, 26, 33, 29, 22, 30);
     g.fillTriangle(50, 26, 39, 29, 50, 30);
     // nose
     g.fillStyle(0xf48fb1, 1);
     g.fillTriangle(33.6, 40, 38.4, 40, 36, 43);
     // muzzle + fangs
-    g.fillStyle(0x7f0000, 1);
+    g.fillStyle(0x5d4037, 1);
     g.fillRoundedRect(28, 46, 16, 5, 2);
     g.fillStyle(0xffffff, 1);
     g.fillTriangle(30, 51, 33, 51, 31.5, 55);
     g.fillTriangle(39, 51, 42, 51, 40.5, 55);
     // whiskers
-    g.lineStyle(1.5, 0x7f0000, 0.9);
+    g.lineStyle(1.5, 0x8d6e63, 0.9);
     g.beginPath();
     g.moveTo(14, 40);
     g.lineTo(26, 42);
@@ -811,6 +962,63 @@ function catThemeArt(g: Phaser.GameObjects.Graphics, tex: TexFn): void {
     g.moveTo(58, 46);
     g.lineTo(46, 45);
     g.strokePath();
+  });
+
+  // ---- the napping cat (cat theme only) --------------------------------------
+  // A sprawled, pancake-style sleeping cat referencing the captain's photos:
+  // body stretched flat, front paws forward, eyes shut, tail along the ground.
+  // Shown as a decoration on the path during the build phase.
+
+  tex('cat-nap', 46, 26, () => {
+    // tail lying along the ground to the right
+    g.lineStyle(3.5, 0xe65100, 1);
+    g.beginPath();
+    g.arc(34, 18, 6, -1.2, 0.6);
+    g.strokePath();
+    g.fillStyle(0xffcc80, 1);
+    g.fillCircle(38.9, 22.2, 1.8);
+    // sprawled body: haunches, torso, chest stretched forward
+    g.fillStyle(0xff9800, 1);
+    g.fillEllipse(31, 16, 15, 11);
+    g.fillEllipse(21, 15, 18, 11);
+    g.fillEllipse(11, 17, 13, 9);
+    // front paws stretched forward
+    g.fillStyle(0xffcc80, 1);
+    g.fillEllipse(5.5, 20.5, 9, 4.5);
+    g.fillEllipse(8.5, 23, 9, 4);
+    // back leg kicked out to the side (the sprawl)
+    g.fillStyle(0xff9800, 1);
+    g.fillEllipse(34, 21, 10, 5);
+    // head down, eyes shut
+    g.fillStyle(0xff9800, 1);
+    g.fillCircle(9, 12, 7);
+    // ears flat-ish but alert
+    g.fillStyle(0xe65100, 1);
+    g.fillTriangle(4, 9, 5.5, 3, 9, 6.5);
+    g.fillTriangle(9, 6.5, 12.5, 3, 14, 9);
+    g.fillStyle(0xf48fb1, 1);
+    g.fillTriangle(5.4, 7.6, 6.2, 4.6, 8.2, 6.4);
+    g.fillTriangle(9.8, 6.4, 11.8, 4.6, 12.6, 7.6);
+    // tabby stripes on the back + head
+    g.lineStyle(1.6, 0xe65100, 0.95);
+    g.beginPath();
+    g.moveTo(18, 10.5);
+    g.lineTo(17, 14.5);
+    g.moveTo(22.5, 10);
+    g.lineTo(21.5, 14);
+    g.moveTo(27, 10.5);
+    g.lineTo(26, 14.5);
+    g.moveTo(8, 6.8);
+    g.lineTo(8.4, 9);
+    g.strokePath();
+    // muzzle + nose
+    g.fillStyle(0xffcc80, 1);
+    g.fillEllipse(9, 15.5, 6.5, 4.5);
+    g.fillStyle(0xf48fb1, 1);
+    g.fillTriangle(8, 14.6, 10, 14.6, 9, 16.2);
+    // shut eyes: two happy curves
+    closedEye(6.3, 12, 1.5);
+    closedEye(11.7, 12, 1.5);
   });
 
   // ---- towers: cat-flavored hardware (functional names unchanged) -------------

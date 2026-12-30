@@ -382,23 +382,23 @@ export const ENEMY_ORDER: EnemyType[] = ['normal', 'fast', 'tank', 'flying', 'bo
 const ENEMY_CAT_DISPLAY: Record<EnemyType, { name: string; desc: string }> = {
   normal: {
     name: 'Kitten',
-    desc: 'Baseline litter — arrives in large numbers.',
+    desc: 'Baseline litter — arrives in large numbers, each after the same sunbeam.',
   },
   fast: {
     name: 'Zoomie',
-    desc: 'Has the zoomies — slips through before slow towers react.',
+    desc: 'Runs on 3 a.m. zoomies — slips through before slow towers react.',
   },
   tank: {
     name: 'Chonker',
-    desc: 'An armored wall of fluff that shrugs off weak hits.',
+    desc: 'A wall of fluff that shrugs off weak hits and knocks over tables.',
   },
   flying: {
     name: 'Batcat',
-    desc: 'Ignores the path — and cannons cannot hit it.',
+    desc: 'Ignores the path — and cannons cannot hit it. Always lands on its feet.',
   },
   boss: {
-    name: 'Overclaw',
-    desc: 'A walking fortress of fur — letting it through is catastrophic.',
+    name: 'Lord Fluffington',
+    desc: 'Calico royalty in a ruff collar — letting it through is catastrophic.',
   },
 };
 

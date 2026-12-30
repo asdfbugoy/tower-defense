@@ -36,6 +36,7 @@ import {
   pathPoints,
   speedScale,
   stackBonusMul,
+  tileCenter,
   waveBonus,
   waveMutantIntel,
   type SpawnItem,
@@ -90,6 +91,10 @@ interface Enemy {
   flashUntil: number;
   bob: number;
   sprite: Phaser.GameObjects.Image;
+  /** cat theme: texture key of the frame currently shown (idle animation) */
+  frame: string;
+  /** cat theme: per-enemy random seed desynchronizing the idle-animation timers */
+  seed: number;
   shadow: Phaser.GameObjects.Image | null;
   /** floating badge marking the mutation (mutants only) */
   badge: Phaser.GameObjects.Image | null;
@@ -167,6 +172,10 @@ const DEPTH = {
   banner: 70,
 } as const;
 
+/** Cat-theme tail pieces for the wave-clear banner (kept short so the banner
+ *  stays on one line); the classic theme shows the plain label. */
+const CAT_CLEAR_LINES = ['purrfect!', 'fluff-tastic', 'hissterical', 'so fluffy'];
+
 export class GameScene extends Phaser.Scene {
   private mode: GameMode = 'campaign';
   private gold = START_GOLD;
@@ -225,6 +234,12 @@ export class GameScene extends Phaser.Scene {
 
   private tracks: WaveTrack[] = [];
   private nextId = 1;
+  /** cat theme active for this run: drives idle animation, poof deaths and
+   *  the cat event sounds (classic keeps the original look and audio set) */
+  private catTheme = false;
+  /** decorative napping cat shown on the path during the build phase */
+  private napCat: Phaser.GameObjects.Image | null = null;
+  private napZ: Phaser.Time.TimerEvent | null = null;
   private hudAccum = 0;
   private intelCache: { key: string; value: MutantIntel[] } | null = null;
 
@@ -284,6 +299,9 @@ export class GameScene extends Phaser.Scene {
     this.intelCache = null;
     this.time.timeScale = 1;
     this.tweens.timeScale = 1;
+    this.catTheme = loadTheme() === 'cat';
+    this.napCat = null;
+    this.napZ = null;
 
     this.drawBoard();
     this.backdropGfx = this.add.graphics().setDepth(DEPTH.deco);
@@ -353,6 +371,10 @@ export class GameScene extends Phaser.Scene {
     });
 
     this.applyLayout();
+
+    // cat theme: a cat is already sprawled asleep on the path before the
+    // first wave — it wakes (hides) the moment the wave starts
+    if (this.catTheme) this.showNapCat();
 
     if (!this.scene.isActive('HUD')) this.scene.launch('HUD');
     this.emitHud();
@@ -909,6 +931,8 @@ export class GameScene extends Phaser.Scene {
       this.floatText(t.x, t.y - 30, `${EVOLVED[kind].name} discovered!`, '#ffd54f');
     }
     sfx.fuse();
+    // cat theme: a contented purr over the fusion fanfare
+    if (this.catTheme) sfx.purr(1.3);
     this.ringFx(t.x, t.y, EVOLVED[kind].color, 74);
     this.ringFx(t.x, t.y, 0xffd54f, 46);
     this.burst(t.x, t.y, EVOLVED[kind].color, 20, 150);
@@ -1010,6 +1034,8 @@ export class GameScene extends Phaser.Scene {
       ease: 'Back.Out',
     });
     sfx.upgrade();
+    // cat theme: an approving purr under the upgrade chime
+    if (this.catTheme) sfx.purr(0.9);
     this.burst(t.x, t.y, 0xffd54f, 14, 90);
     this.ringFx(t.x, t.y, 0xffd54f, 40);
     this.refreshOverlay();
@@ -1057,6 +1083,8 @@ export class GameScene extends Phaser.Scene {
     this.wave += 1;
     this.phase = 'wave';
     this.autoCountdown = null;
+    // the napping cat is done for now: back to work when the wave clears
+    this.hideNapCat();
     const queue = buildWaveQueue(this.wave, this.mode);
     this.tracks.push({ wave: this.wave, queue, time: 0 });
     this.maxStack = Math.max(this.maxStack, this.tracks.length);
@@ -1085,13 +1113,20 @@ export class GameScene extends Phaser.Scene {
     this.tracks = [];
     this.gold += bonus;
     sfx.coin();
-    const label = depth > 1 ? `WAVES CLEARED  +${bonus}g` : `WAVE CLEARED  +${bonus}g`;
+    // cat theme: the wave-clear line gets a cat-flavored tail (kept short so
+    // the banner stays on one line)
+    const catTail = this.catTheme
+      ? ` · ${CAT_CLEAR_LINES[Math.floor(Math.random() * CAT_CLEAR_LINES.length)]}`
+      : '';
+    const label =
+      (depth > 1 ? `WAVES CLEARED  +${bonus}g` : `WAVE CLEARED  +${bonus}g`) + catTail;
     if (this.mode === 'endless') {
       // no win state: the waves simply keep coming
       this.score += waveScore;
       this.banner(label, 0x81c784);
       this.phase = 'build';
       this.autoCountdown = INTERMISSION;
+      this.showNapCat();
       this.emitHud();
       return;
     }
@@ -1106,11 +1141,13 @@ export class GameScene extends Phaser.Scene {
     this.banner(label, 0x81c784);
     this.phase = 'build';
     this.autoCountdown = INTERMISSION;
+    this.showNapCat();
     this.emitHud();
   }
 
   private lose(): void {
     this.phase = 'lost';
+    this.hideNapCat();
     this.finishRun();
     sfx.lose();
     this.banner('DEFEATED', 0xef5350);
@@ -1144,6 +1181,8 @@ export class GameScene extends Phaser.Scene {
 
   private spawnEnemy(type: EnemyType, mutant: MutantKind | null, wave: number): void {
     const def = ENEMIES[type];
+    // cat theme: the boss arrives to a grumpy hiss
+    if (this.catTheme && type === 'boss') sfx.hiss();
     const mul = mutant ? MUTANTS[mutant] : null;
     const hp = Math.round(def.hp * (mul ? mul.hpMul : 1) * hpScale(wave));
     const speed =
@@ -1269,6 +1308,8 @@ export class GameScene extends Phaser.Scene {
       flashUntil: 0,
       bob: Math.random() * Math.PI * 2,
       sprite,
+      frame: def.texture,
+      seed: Math.random(),
       shadow,
       badge,
       aura,
@@ -1432,12 +1473,18 @@ export class GameScene extends Phaser.Scene {
     this.gold += gold;
     if (this.mode === 'endless') this.score += Math.round(e.score * mul);
     if (source) source.kills += 1;
-    sfx.death();
-    sfx.coin();
-    this.floatText(e.x, e.y - e.radius - 6, `+${gold}`, '#ffd54f');
     const fxColor = e.mutant ? MUTANTS[e.mutant].tint : e.color;
     const bigBoss = e.type === 'boss' && e.gen === 0;
-    this.burst(e.x, e.y, fxColor, bigBoss ? 26 : 10, bigBoss ? 170 : 100);
+    if (this.catTheme) {
+      // cat theme: a kitten meow (pitch/size-varied) and a fluffy poof burst
+      sfx.kittenMeow(e.type === 'boss' || e.type === 'tank');
+      this.poofFx(e.x, e.y, bigBoss, fxColor);
+    } else {
+      sfx.death();
+      this.burst(e.x, e.y, fxColor, bigBoss ? 26 : 10, bigBoss ? 170 : 100);
+    }
+    sfx.coin();
+    this.floatText(e.x, e.y - e.radius - 6, `+${gold}`, '#ffd54f');
     if (bigBoss) {
       this.ringFx(e.x, e.y, 0xff7043, 90);
       this.cameras.main.shake(160, 0.006);
@@ -1509,6 +1556,26 @@ export class GameScene extends Phaser.Scene {
     this.time.delayedCall(700, () => emitter.destroy());
   }
 
+  /** Cat theme: a fluffy "poof" burst when an enemy goes down — soft white
+   *  puffs with a few flecks of the enemy's own color. Classic keeps the
+   *  colored spark burst. */
+  private poofFx(x: number, y: number, big: boolean, color: number): void {
+    const puff = this.add.particles(x, y, 'soft', {
+      speed: { min: 15, max: big ? 120 : 75 },
+      scale: { start: big ? 1.7 : 1.05, end: 0.15 },
+      alpha: { start: 0.95, end: 0 },
+      lifespan: { min: 260, max: big ? 560 : 460 },
+      tint: [0xffffff, 0xfff3e0, 0xffe0b2, color],
+      emitting: false,
+    });
+    puff.setDepth(DEPTH.fx);
+    // particle positions are emitter-local: the emitter sits at (x, y), so
+    // explode() without coordinates puffs exactly there (passing x, y again
+    // would double the offset and land the poof at 2x the enemy position)
+    puff.explode(big ? 20 : 10);
+    this.time.delayedCall(750, () => puff.destroy());
+  }
+
   private ringFx(x: number, y: number, color: number, radius: number): void {
     const ring = this.add.image(x, y, 'ring').setTint(color).setDepth(DEPTH.fx);
     ring.setScale(0.25);
@@ -1520,6 +1587,49 @@ export class GameScene extends Phaser.Scene {
       ease: 'Quad.Out',
       onComplete: () => ring.destroy(),
     });
+  }
+
+  // ---- cat-theme decoration: the napping cat ---------------------------------
+
+  /** Cat theme: sprawl a sleeping cat on the path during the build phase —
+   *  the photos' pancake pose, breathing slowly, with the occasional drifting
+   *  "z". It hides the moment a wave starts. */
+  private showNapCat(): void {
+    if (!this.catTheme || this.napCat) return;
+    const spot = tileCenter(14, 9);
+    const cat = this.add
+      .image(spot.x, spot.y, 'cat-nap')
+      .setDepth(DEPTH.deco + 1)
+      .setAlpha(0);
+    this.tweens.add({ targets: cat, alpha: 1, duration: 400 });
+    // slow breathing while it naps
+    this.tweens.add({
+      targets: cat,
+      scale: 1.06,
+      duration: 1300,
+      yoyo: true,
+      repeat: -1,
+      ease: 'Sine.InOut',
+    });
+    this.napCat = cat;
+    this.napZ = this.time.addEvent({
+      delay: 1600,
+      loop: true,
+      callback: () => {
+        if (!this.napCat) return;
+        this.floatText(spot.x + 18, spot.y - 12, 'z', '#cfd8dc');
+      },
+    });
+  }
+
+  private hideNapCat(): void {
+    this.napZ?.remove();
+    this.napZ = null;
+    if (this.napCat) {
+      this.tweens.killTweensOf(this.napCat);
+      this.napCat.destroy();
+      this.napCat = null;
+    }
   }
 
   private floatText(x: number, y: number, str: string, color: string): void {
@@ -2067,6 +2177,32 @@ export class GameScene extends Phaser.Scene {
       }
       if (e.badge) e.badge.setPosition(e.x, drawY - e.radius - 22);
       if (e.aura) e.aura.setPosition(e.x, drawY);
+      // cat theme: idle motion (tail swish, ear twitch, blink) via frame swaps
+      if (this.catTheme) this.animateCatEnemy(e, now);
+    }
+  }
+
+  /** Cat theme idle motion: swap the enemy sprite between the base frame and
+   *  the tail-swish / blink / ear-twitch variants on per-enemy timers, each
+   *  phase-offset by its random seed so a litter never animates in sync. All
+   *  frames share one texture size, so swapping never shifts the footprint. */
+  private animateCatEnemy(e: Enemy, now: number): void {
+    const t = now * 0.001;
+    const s = e.seed;
+    const base = ENEMIES[e.type].texture;
+    let frame = base;
+    // tail swish: a short flick every couple of seconds
+    const tailEvery = 1.8 + s * 1.4;
+    if ((t + s * 13.7) % tailEvery < 0.34) frame = `${base}-tail`;
+    // ear twitch: rarer, a touch longer
+    const twitchEvery = 5.2 + s * 4.1;
+    if ((t + s * 7.9) % twitchEvery < 0.18) frame = `${base}-twitch`;
+    // blink wins over everything while it lasts
+    const blinkEvery = 3.6 + s * 2.8;
+    if ((t + s * 5.3) % blinkEvery < 0.14) frame = `${base}-blink`;
+    if (frame !== e.frame) {
+      e.frame = frame;
+      e.sprite.setTexture(frame);
     }
   }
 
