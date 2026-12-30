@@ -5,6 +5,7 @@ import {
   ABILITY_ORDER,
   ENEMIES,
   ENEMY_ORDER,
+  enemyDisplay,
   EVOLVED,
   EVOLVED_ORDER,
   GAME_H,
@@ -28,6 +29,7 @@ import {
 } from '../types';
 import { LAYOUT_EVENT, currentPortrait, type PortraitLayout } from '../layout';
 import { buildHelpOverlay } from '../help';
+import { loadTheme } from '../theme';
 
 const FONT = 'Verdana, Geneva, sans-serif';
 const PANEL_W = GAME_W - PANEL_X - 8; // 356
@@ -1219,9 +1221,11 @@ export class HUDScene extends Phaser.Scene {
     addText(x0 + 24 * u, y, 'ENEMIES', 12, '#7986cb', { bold: true });
     y += 18 * u;
 
-    // base enemies: stats straight from the ENEMIES definitions
+    // base enemies: stats straight from the ENEMIES definitions; the display
+    // name/note are theme-aware (cat names under the cat theme)
     for (const type of ENEMY_ORDER) {
       const def = ENEMIES[type];
+      const disp = enemyDisplay(type);
       const src = this.textures.get(def.texture).getSourceImage();
       const iconScale = ((p ? 26 : 36) * u) / Math.max(src.width, src.height);
       objs.push(
@@ -1231,12 +1235,12 @@ export class HUDScene extends Phaser.Scene {
         ? `HP ${def.hp} · Spd ${def.speed} · Arm ${def.armor} · +${def.gold}g`
         : `HP ${def.hp} · Speed ${def.speed} · Armor ${def.armor} · +${def.gold}g · ${def.livesCost} ${def.livesCost === 1 ? 'life' : 'lives'}`;
       if (p) {
-        addText(textX, y + 2 * u, `${def.name} — ${stats}`, 11.5, '#e3f2fd', { wrap: true });
-        addText(textX, y + 20 * u, def.desc, 10.5, '#8fa1c0', { wrap: true });
+        addText(textX, y + 2 * u, `${disp.name} — ${stats}`, 11.5, '#e3f2fd', { wrap: true });
+        addText(textX, y + 20 * u, disp.desc, 10.5, '#8fa1c0', { wrap: true });
       } else {
-        addText(textX, y + 3 * u, def.name, 15, '#e3f2fd', { bold: true });
+        addText(textX, y + 3 * u, disp.name, 15, '#e3f2fd', { bold: true });
         addText(textX + 140 * u, y + 6 * u, stats, 12.5, '#b0bec5');
-        addText(textX, y + 26 * u, def.desc, 11.5, '#8fa1c0', { wrap: true });
+        addText(textX, y + 26 * u, disp.desc, 11.5, '#8fa1c0', { wrap: true });
       }
       y += rowH;
     }
@@ -1325,8 +1329,35 @@ export class HUDScene extends Phaser.Scene {
       { originX: 0.5 },
     );
 
+    this.addBestiaryPaws(objs);
+
     this.bestiaryBox = this.add.container(0, 0, objs).setDepth(110);
     this.bestiaryBox.setVisible(false);
+  }
+
+  /** Subtle paw-print accents in the bestiary panel corners (cat theme only;
+   *  the shared UI icons themselves stay unchanged across themes). */
+  private addBestiaryPaws(objs: Phaser.GameObjects.GameObject[]): void {
+    if (loadTheme() !== 'cat') return;
+    const p = this.portrait;
+    const u = p ? p.ss : 1;
+    const W = p ? p.worldW : GAME_W;
+    const H = p ? p.worldH : GAME_H;
+    const panelH = p ? Math.min(660 * u, H - 24 * u) : 660 * u;
+    const panelW = Math.min(880 * u, W - 16 * u);
+    const x0 = W / 2 - panelW / 2;
+    const y0 = H / 2 - panelH / 2;
+    const pg = this.add.graphics();
+    const paw = (px: number, py: number, s: number): void => {
+      pg.fillStyle(0x2c3e5d, 0.9);
+      pg.fillEllipse(px, py + 3 * s, 9 * s, 7 * s);
+      pg.fillCircle(px - 4.5 * s, py - 3 * s, 2 * s);
+      pg.fillCircle(px, py - 4.5 * s, 2 * s);
+      pg.fillCircle(px + 4.5 * s, py - 3 * s, 2 * s);
+    };
+    paw(x0 + 24 * u, y0 + panelH - 26 * u, u);
+    paw(x0 + panelW - 24 * u, y0 + panelH - 26 * u, u);
+    objs.push(pg);
   }
 
   // ---- in-game help overlay ----------------------------------------------------

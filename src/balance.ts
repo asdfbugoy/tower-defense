@@ -1,3 +1,4 @@
+import { loadTheme } from './theme';
 import type {
   AbilityKey,
   EnemyDef,
@@ -374,6 +375,40 @@ export const ENEMIES: Record<EnemyType, EnemyDef> = {
 };
 
 export const ENEMY_ORDER: EnemyType[] = ['normal', 'fast', 'tank', 'flying', 'boss'];
+
+/** Cat-theme display names/notes for the enemies. Presentation only: every
+ *  stat value in ENEMIES stays untouched, and the classic names/notes are
+ *  what the classic theme shows. */
+const ENEMY_CAT_DISPLAY: Record<EnemyType, { name: string; desc: string }> = {
+  normal: {
+    name: 'Kitten',
+    desc: 'Baseline litter — arrives in large numbers.',
+  },
+  fast: {
+    name: 'Zoomie',
+    desc: 'Has the zoomies — slips through before slow towers react.',
+  },
+  tank: {
+    name: 'Chonker',
+    desc: 'An armored wall of fluff that shrugs off weak hits.',
+  },
+  flying: {
+    name: 'Batcat',
+    desc: 'Ignores the path — and cannons cannot hit it.',
+  },
+  boss: {
+    name: 'Overclaw',
+    desc: 'A walking fortress of fur — letting it through is catastrophic.',
+  },
+};
+
+/** Theme-aware enemy display name and note (bestiary). Stats always come
+ *  from ENEMIES; only the name and note switch with the active theme. */
+export function enemyDisplay(type: EnemyType): { name: string; desc: string } {
+  return loadTheme() === 'cat'
+    ? ENEMY_CAT_DISPLAY[type]
+    : { name: ENEMIES[type].name, desc: ENEMIES[type].desc };
+}
 
 /** Enemy hp multiplier for a given wave number (1-based). */
 export function hpScale(wave: number): number {

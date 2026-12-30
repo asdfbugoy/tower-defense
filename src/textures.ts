@@ -1,12 +1,23 @@
 import Phaser from 'phaser';
+import type { ThemeName } from './theme';
 
 /**
  * Generates every texture the game uses at boot with Phaser Graphics,
  * so the game ships with zero binary assets.
+ *
+ * The theme picks which art the shared texture keys are drawn with: "cat"
+ * (default) re-skins enemies, towers and projectiles as cats with light
+ * terrain accents, "classic" keeps the original look. Shared UI icons
+ * (particles, HUD glyphs, ability icons, mutant badges) are identical in
+ * both themes, and both themes define exactly the same key set, so scenes
+ * and game code never branch on the theme.
  */
-export function buildTextures(scene: Phaser.Scene): void {
+export function buildTextures(scene: Phaser.Scene, theme: ThemeName = 'cat'): void {
   const g = scene.make.graphics();
   const tex = (key: string, w: number, h: number, draw: () => void): void => {
+    // generateTexture draws onto an existing canvas without clearing it, so
+    // a theme rebuild (menu toggle) must drop the old texture first
+    if (scene.textures.exists(key)) scene.textures.remove(key);
     g.clear();
     draw();
     g.generateTexture(key, w, h);
@@ -233,6 +244,21 @@ export function buildTextures(scene: Phaser.Scene): void {
     g.fillCircle(16, 12, 2.8);
   });
 
+  // ---- theme art: enemies, towers, projectiles -------------------------------
+
+  if (theme === 'cat') {
+    catThemeArt(g, tex);
+  } else {
+    classicThemeArt(g, tex);
+  }
+
+  g.destroy();
+}
+
+type TexFn = (key: string, w: number, h: number, draw: () => void) => void;
+
+/** The original (pre-cat-theme) enemy, tower and projectile art. */
+function classicThemeArt(g: Phaser.GameObjects.Graphics, tex: TexFn): void {
   // ---- enemies --------------------------------------------------------------
 
   tex('enemy-normal', 34, 34, () => {
@@ -579,6 +605,517 @@ export function buildTextures(scene: Phaser.Scene): void {
     g.fillStyle(0xffd54f, 1);
     g.fillCircle(5, 5, 1.5);
   });
+}
 
-  g.destroy();
+/**
+ * The cat look: every enemy, tower and projectile re-skin as a cat, keeping
+ * each type's silhouette and texture size so gameplay feel is unchanged.
+ * Shared UI icons and mutant badges are not touched here.
+ */
+function catThemeArt(g: Phaser.GameObjects.Graphics, tex: TexFn): void {
+  // ---- enemies: the cat invaders ---------------------------------------------
+
+  tex('enemy-normal', 34, 34, () => {
+    // Kitten: round orange tabby, same readable circle silhouette
+    // ears
+    g.fillStyle(0xe65100, 1);
+    g.fillTriangle(6, 12, 10, 1, 16, 8);
+    g.fillTriangle(28, 12, 24, 1, 18, 8);
+    g.fillStyle(0xf48fb1, 1);
+    g.fillTriangle(8.5, 9.5, 10.5, 3.5, 14, 7.5);
+    g.fillTriangle(25.5, 9.5, 23.5, 3.5, 20, 7.5);
+    // body
+    g.fillStyle(0xe65100, 1);
+    g.fillCircle(17, 19, 14);
+    g.fillStyle(0xff9800, 1);
+    g.fillCircle(17, 19, 11.5);
+    // muzzle patch
+    g.fillStyle(0xffcc80, 1);
+    g.fillEllipse(17, 23, 12, 9);
+    // eyes
+    g.fillStyle(0xffffff, 1);
+    g.fillCircle(12.5, 16, 3.2);
+    g.fillCircle(21.5, 16, 3.2);
+    g.fillStyle(0x1b1b1b, 1);
+    g.fillCircle(13.3, 16.4, 1.5);
+    g.fillCircle(22.3, 16.4, 1.5);
+    // nose
+    g.fillStyle(0xf48fb1, 1);
+    g.fillTriangle(15.4, 21.2, 18.6, 21.2, 17, 23.2);
+    // whiskers
+    g.lineStyle(1, 0x5d4037, 0.8);
+    g.beginPath();
+    g.moveTo(4, 20);
+    g.lineTo(10, 21);
+    g.moveTo(4, 24);
+    g.lineTo(10, 23.5);
+    g.moveTo(30, 20);
+    g.lineTo(24, 21);
+    g.moveTo(30, 24);
+    g.lineTo(24, 23.5);
+    g.strokePath();
+  });
+
+  tex('enemy-fast', 36, 26, () => {
+    // Zoomie: lanky yellow tabby mid-sprint, tail up at the rear
+    // tail
+    g.fillStyle(0xf57f17, 1);
+    g.fillTriangle(1, 2, 9, 11, 2, 15);
+    // body
+    g.fillStyle(0xf9a825, 1);
+    g.fillEllipse(18, 14, 28, 17);
+    g.fillStyle(0xffd54f, 1);
+    g.fillEllipse(18, 14, 23, 12.5);
+    // tabby stripes
+    g.lineStyle(2, 0xf57f17, 0.9);
+    g.beginPath();
+    g.moveTo(12, 7);
+    g.lineTo(11, 12);
+    g.moveTo(17, 6);
+    g.lineTo(16, 11);
+    g.strokePath();
+    // ears
+    g.fillStyle(0xf57f17, 1);
+    g.fillTriangle(22, 8, 25, 1, 28, 8);
+    g.fillTriangle(28, 8, 31, 2, 33, 9);
+    // eyes
+    g.fillStyle(0xffffff, 1);
+    g.fillCircle(26, 12, 2.8);
+    g.fillCircle(31.5, 12.5, 2.6);
+    g.fillStyle(0x1b1b1b, 1);
+    g.fillCircle(26.8, 12.3, 1.3);
+    g.fillCircle(32.2, 12.7, 1.2);
+    // nose
+    g.fillStyle(0xf48fb1, 1);
+    g.fillTriangle(28, 16, 30.5, 16, 29.2, 17.6);
+  });
+
+  tex('enemy-tank', 38, 32, () => {
+    // Chonker: broad grey cat in plate armor, same rounded-rect silhouette
+    // ears
+    g.fillStyle(0x546e7a, 1);
+    g.fillTriangle(7, 10, 10, 1, 15, 8);
+    g.fillTriangle(31, 10, 28, 1, 23, 8);
+    // body
+    g.fillStyle(0x455a64, 1);
+    g.fillRoundedRect(2, 5, 34, 25, 8);
+    g.fillStyle(0x78909c, 1);
+    g.fillRoundedRect(5, 8, 28, 20, 6);
+    // belly patch
+    g.fillStyle(0xb0bec5, 1);
+    g.fillEllipse(19, 22, 16, 10);
+    // tabby stripes
+    g.lineStyle(2, 0x546e7a, 1);
+    g.beginPath();
+    g.moveTo(12, 8);
+    g.lineTo(12, 14);
+    g.moveTo(19, 7);
+    g.lineTo(19, 13);
+    g.moveTo(26, 8);
+    g.lineTo(26, 14);
+    g.strokePath();
+    // unimpressed eyes
+    g.fillStyle(0xffee58, 1);
+    g.fillCircle(13, 15, 2.6);
+    g.fillCircle(25, 15, 2.6);
+    g.fillStyle(0x1b1b1b, 1);
+    g.fillCircle(13.6, 15.3, 1.3);
+    g.fillCircle(25.6, 15.3, 1.3);
+    // nose
+    g.fillStyle(0xf48fb1, 1);
+    g.fillTriangle(17.4, 19, 20.6, 19, 19, 20.8);
+  });
+
+  tex('enemy-flying', 40, 30, () => {
+    // Batcat: purple flying cat, bat wings kept from the classic shrieker
+    // wings
+    g.fillStyle(0x7b1fa2, 0.95);
+    g.fillTriangle(2, 2, 18, 13, 12, 27);
+    g.fillTriangle(38, 2, 22, 13, 28, 27);
+    // ears
+    g.fillStyle(0x6a1b9a, 1);
+    g.fillTriangle(13, 10, 15, 2, 19, 8);
+    g.fillTriangle(27, 10, 25, 2, 21, 8);
+    // body
+    g.fillStyle(0x9c27b0, 1);
+    g.fillEllipse(20, 16, 21, 16);
+    g.fillStyle(0xba68c8, 1);
+    g.fillEllipse(20, 16, 16, 11.5);
+    // eyes
+    g.fillStyle(0xffffff, 1);
+    g.fillCircle(17, 14, 2.8);
+    g.fillCircle(24, 14, 2.8);
+    g.fillStyle(0x1b1b1b, 1);
+    g.fillCircle(17.8, 14.4, 1.4);
+    g.fillCircle(24.8, 14.4, 1.4);
+    // nose
+    g.fillStyle(0xf48fb1, 1);
+    g.fillTriangle(19, 18, 22, 18, 20.5, 19.8);
+  });
+
+  tex('enemy-boss', 72, 72, () => {
+    // Overclaw: huge spiked cat head, same radial-spike silhouette
+    // spikes
+    g.fillStyle(0x7f0000, 1);
+    for (let i = 0; i < 10; i++) {
+      const a = (i / 10) * Math.PI * 2;
+      const x1 = 36 + Math.cos(a - 0.18) * 24;
+      const y1 = 36 + Math.sin(a - 0.18) * 24;
+      const x2 = 36 + Math.cos(a + 0.18) * 24;
+      const y2 = 36 + Math.sin(a + 0.18) * 24;
+      const x3 = 36 + Math.cos(a) * 35;
+      const y3 = 36 + Math.sin(a) * 35;
+      g.fillTriangle(x1, y1, x2, y2, x3, y3);
+    }
+    // big ears
+    g.fillStyle(0xb71c1c, 1);
+    g.fillTriangle(16, 22, 22, 2, 32, 14);
+    g.fillTriangle(56, 22, 50, 2, 40, 14);
+    g.fillStyle(0xef9a9a, 1);
+    g.fillTriangle(20, 18, 23, 7, 29, 14);
+    g.fillTriangle(52, 18, 49, 7, 43, 14);
+    // head
+    g.fillStyle(0xb71c1c, 1);
+    g.fillCircle(36, 38, 25);
+    g.fillStyle(0xe53935, 1);
+    g.fillCircle(36, 38, 20);
+    // angry eyes
+    g.fillStyle(0xffcdd2, 1);
+    g.fillCircle(28, 33, 4.6);
+    g.fillCircle(44, 33, 4.6);
+    g.fillStyle(0x1b1b1b, 1);
+    g.fillCircle(29.4, 33.8, 2.1);
+    g.fillCircle(45.4, 33.8, 2.1);
+    // brows
+    g.fillStyle(0x7f0000, 1);
+    g.fillTriangle(22, 26, 33, 29, 22, 30);
+    g.fillTriangle(50, 26, 39, 29, 50, 30);
+    // nose
+    g.fillStyle(0xf48fb1, 1);
+    g.fillTriangle(33.6, 40, 38.4, 40, 36, 43);
+    // muzzle + fangs
+    g.fillStyle(0x7f0000, 1);
+    g.fillRoundedRect(28, 46, 16, 5, 2);
+    g.fillStyle(0xffffff, 1);
+    g.fillTriangle(30, 51, 33, 51, 31.5, 55);
+    g.fillTriangle(39, 51, 42, 51, 40.5, 55);
+    // whiskers
+    g.lineStyle(1.5, 0x7f0000, 0.9);
+    g.beginPath();
+    g.moveTo(14, 40);
+    g.lineTo(26, 42);
+    g.moveTo(14, 46);
+    g.lineTo(26, 45);
+    g.moveTo(58, 40);
+    g.lineTo(46, 42);
+    g.moveTo(58, 46);
+    g.lineTo(46, 45);
+    g.strokePath();
+  });
+
+  // ---- towers: cat-flavored hardware (functional names unchanged) -------------
+
+  tex('tower-base', 50, 50, () => {
+    // same platform, center etched with a paw-print emblem
+    g.fillStyle(0x455a64, 1);
+    g.fillRoundedRect(1, 1, 48, 48, 10);
+    g.fillStyle(0x78909c, 1);
+    g.fillRoundedRect(4, 4, 42, 42, 8);
+    g.fillStyle(0x90a4ae, 1);
+    g.fillCircle(25, 25, 16);
+    g.lineStyle(2, 0x546e7a, 1);
+    g.strokeCircle(25, 25, 16);
+    // paw emblem
+    g.fillStyle(0x546e7a, 1);
+    g.fillEllipse(25, 28.5, 12, 9);
+    g.fillCircle(18.5, 20.5, 3);
+    g.fillCircle(25, 18, 3);
+    g.fillCircle(31.5, 20.5, 3);
+  });
+
+  tex('turret-arrow', 40, 40, () => {
+    // yarn-ball launcher: a ball of yarn loaded in the wooden frame, firing
+    // a needle-arrow
+    g.fillStyle(0x5d4037, 1);
+    g.fillCircle(20, 20, 12);
+    g.fillStyle(0x8d6e63, 1);
+    g.fillCircle(20, 20, 9);
+    // yarn ball
+    g.fillStyle(0xec407a, 1);
+    g.fillCircle(16, 20, 7.5);
+    g.lineStyle(1.5, 0xf8bbd0, 1);
+    g.beginPath();
+    g.arc(16, 20, 5, -0.6, 2.2);
+    g.strokePath();
+    g.beginPath();
+    g.arc(16, 20, 6.4, 1.6, 4.4);
+    g.strokePath();
+    // needle-arrow facing right
+    g.lineStyle(2.5, 0x3e2723, 1);
+    g.beginPath();
+    g.moveTo(20, 20);
+    g.lineTo(31, 20);
+    g.strokePath();
+    g.fillStyle(0x3e2723, 1);
+    g.fillTriangle(31, 16.5, 31, 23.5, 37, 20);
+  });
+
+  tex('turret-cannon', 44, 44, () => {
+    // cat-paw cannon: paw-print turret with a paw-shaped muzzle
+    g.fillStyle(0x37474f, 1);
+    g.fillCircle(20, 22, 13);
+    g.fillStyle(0x546e7a, 1);
+    g.fillCircle(20, 22, 10);
+    // paw print on the turret
+    g.fillStyle(0x90a4ae, 1);
+    g.fillEllipse(20, 25.5, 9, 7);
+    g.fillCircle(15.5, 18.5, 2.2);
+    g.fillCircle(20, 17, 2.2);
+    g.fillCircle(24.5, 18.5, 2.2);
+    // barrel facing right
+    g.fillStyle(0x263238, 1);
+    g.fillRect(20, 17, 20, 10);
+    // paw muzzle: pad + toe beans
+    g.fillStyle(0x37474f, 1);
+    g.fillRoundedRect(36, 15.5, 6, 13, 2);
+    g.fillStyle(0x90a4ae, 1);
+    g.fillCircle(39, 18.2, 1.3);
+    g.fillCircle(39, 22, 1.3);
+    g.fillCircle(39, 25.8, 1.3);
+  });
+
+  tex('turret-frost', 40, 40, () => {
+    // ice crystal with cat ears: a frosty crystal cat
+    // crystal diamond
+    g.fillStyle(0x0288d1, 1);
+    g.fillTriangle(20, 3, 35, 20, 20, 37);
+    g.fillTriangle(20, 3, 5, 20, 20, 37);
+    g.fillStyle(0x4fc3f7, 1);
+    g.fillTriangle(20, 8, 30, 20, 20, 32);
+    g.fillTriangle(20, 8, 10, 20, 20, 32);
+    g.fillStyle(0xb3e5fc, 1);
+    g.fillTriangle(20, 13, 25, 20, 20, 27);
+    g.fillTriangle(20, 13, 15, 20, 20, 27);
+    // ice ears on the crystal's shoulders
+    g.fillStyle(0x0288d1, 1);
+    g.fillTriangle(7, 18, 11, 5, 16, 13);
+    g.fillTriangle(33, 18, 29, 5, 24, 13);
+    g.fillStyle(0x4fc3f7, 1);
+    g.fillTriangle(9.5, 15, 11.5, 8, 14.5, 12.5);
+    g.fillTriangle(30.5, 15, 28.5, 8, 25.5, 12.5);
+    g.fillStyle(0xffffff, 1);
+    g.fillCircle(20, 20, 3.4);
+  });
+
+  tex('turret-sniper', 48, 40, () => {
+    // laser-pointer sniper: long barrel, cat-head scope, red laser dot
+    g.fillStyle(0x455a64, 1);
+    g.fillCircle(16, 20, 11);
+    g.fillStyle(0x78909c, 1);
+    g.fillCircle(16, 20, 8);
+    // long barrel facing right
+    g.fillStyle(0x37474f, 1);
+    g.fillRect(16, 17.5, 28, 5);
+    g.fillStyle(0x263238, 1);
+    g.fillRect(41, 16, 5, 8);
+    // cat-head scope housing with ears
+    g.fillStyle(0x263238, 1);
+    g.fillRoundedRect(14, 8, 13, 6, 2);
+    g.fillTriangle(15, 9, 17, 3, 20, 9);
+    g.fillTriangle(26, 9, 23, 3, 21, 9);
+    // laser dot
+    g.fillStyle(0xef5350, 1);
+    g.fillCircle(26.5, 11, 1.6);
+  });
+
+  // ---- evolved turrets (fusion forms): cat-flavored, distinct silhouettes -----
+
+  tex('turret-storm', 44, 44, () => {
+    // storm bow with cat ears on the hub: doubled arcs + crackling bolt
+    g.fillStyle(0x006064, 1);
+    g.fillCircle(20, 22, 13);
+    g.fillStyle(0x00838f, 1);
+    g.fillCircle(20, 22, 10);
+    // cat ears on the hub
+    g.fillStyle(0x006064, 1);
+    g.fillTriangle(12, 13, 15, 4, 19, 11);
+    g.fillTriangle(28, 13, 25, 4, 21, 11);
+    g.lineStyle(3, 0x26c6da, 1);
+    g.beginPath();
+    g.arc(18, 22, 14, -Math.PI * 0.46, Math.PI * 0.46);
+    g.strokePath();
+    g.lineStyle(2, 0x80deea, 0.95);
+    g.beginPath();
+    g.arc(21, 22, 11, -Math.PI * 0.42, Math.PI * 0.42);
+    g.strokePath();
+    // bowstring
+    g.lineStyle(1.5, 0xe0f7fa, 1);
+    g.beginPath();
+    g.moveTo(29, 13);
+    g.lineTo(29, 31);
+    g.strokePath();
+    // bolt arrow with a crackle
+    g.lineStyle(2.5, 0xffd54f, 1);
+    g.beginPath();
+    g.moveTo(13, 22);
+    g.lineTo(30, 22);
+    g.strokePath();
+    g.fillStyle(0xffd54f, 1);
+    g.fillTriangle(30, 18, 30, 26, 37, 22);
+    g.lineStyle(1.5, 0xfff176, 0.9);
+    g.beginPath();
+    g.moveTo(16, 18);
+    g.lineTo(19, 22);
+    g.lineTo(16, 26);
+    g.strokePath();
+  });
+
+  tex('turret-demolisher', 48, 44, () => {
+    // cat-paw mortar: twin stubby barrels over a paw-print drum
+    g.fillStyle(0x4e342e, 1);
+    g.fillCircle(18, 24, 14);
+    g.fillStyle(0x6d4c41, 1);
+    g.fillCircle(18, 24, 11);
+    // paw print on the drum
+    g.fillStyle(0x3e2723, 1);
+    g.fillEllipse(18, 27, 10, 8);
+    g.fillCircle(12.5, 20, 2.6);
+    g.fillCircle(18, 18, 2.6);
+    g.fillCircle(23.5, 20, 2.6);
+    // twin barrels facing right
+    g.fillStyle(0x263238, 1);
+    g.fillRect(18, 14, 24, 7);
+    g.fillRect(18, 25, 24, 7);
+    g.fillStyle(0x455a64, 1);
+    g.fillRect(38, 12.5, 6, 10);
+    g.fillRect(38, 23.5, 6, 10);
+    // muzzle glow
+    g.fillStyle(0xff7043, 1);
+    g.fillCircle(43, 17.5, 2.2);
+    g.fillCircle(43, 28.5, 2.2);
+  });
+
+  tex('turret-glacial', 44, 44, () => {
+    // ice prison: frozen ring sealing a crystal cat
+    g.lineStyle(3, 0x0277bd, 0.9);
+    g.strokeCircle(22, 22, 17);
+    g.lineStyle(1.5, 0x81d4fa, 0.9);
+    g.strokeCircle(22, 22, 13.5);
+    // ring spikes
+    g.fillStyle(0x4fc3f7, 1);
+    for (let i = 0; i < 6; i++) {
+      const a = (i * Math.PI) / 3;
+      const cx = 22 + Math.cos(a) * 17;
+      const cy = 22 + Math.sin(a) * 17;
+      g.fillTriangle(
+        cx - 2.5,
+        cy - 2.5,
+        cx + 2.5,
+        cy - 2.5,
+        cx + Math.cos(a) * 4,
+        cy + Math.sin(a) * 4,
+      );
+    }
+    // ice ears behind the crystal
+    g.fillStyle(0x0277bd, 1);
+    g.fillTriangle(14, 16, 17, 6, 21, 13);
+    g.fillTriangle(30, 16, 27, 6, 23, 13);
+    // central crystal
+    g.fillStyle(0x0288d1, 1);
+    g.fillTriangle(22, 8, 32, 22, 22, 36);
+    g.fillTriangle(22, 8, 12, 22, 22, 36);
+    g.fillStyle(0x4fc3f7, 1);
+    g.fillTriangle(22, 12, 28, 22, 22, 32);
+    g.fillTriangle(22, 12, 16, 22, 22, 32);
+    g.fillStyle(0xe1f5fe, 1);
+    g.fillCircle(22, 22, 3.2);
+  });
+
+  tex('turret-railgun', 52, 40, () => {
+    // laser-pointer railgun: twin rails with glow coils over a cat-ear hub
+    g.fillStyle(0x311b92, 1);
+    g.fillCircle(14, 20, 12);
+    g.fillStyle(0x4527a0, 1);
+    g.fillCircle(14, 20, 9);
+    // cat ears on the power hub
+    g.fillStyle(0x311b92, 1);
+    g.fillTriangle(6, 13, 8, 4, 12, 10);
+    g.fillTriangle(22, 13, 20, 4, 16, 10);
+    // twin rails facing right
+    g.fillStyle(0x1a1033, 1);
+    g.fillRect(12, 13, 34, 4);
+    g.fillRect(12, 23, 34, 4);
+    // coils
+    g.fillStyle(0xb388ff, 1);
+    g.fillRect(22, 12, 3.5, 16);
+    g.fillRect(31, 12, 3.5, 16);
+    g.fillRect(40, 12, 3.5, 16);
+    // laser charge at the muzzle
+    g.fillStyle(0xd1c4e9, 1);
+    g.fillCircle(47, 20, 3.4);
+    g.fillStyle(0xffffff, 1);
+    g.fillCircle(47, 20, 1.6);
+    // power cell
+    g.fillStyle(0x7c4dff, 1);
+    g.fillCircle(14, 20, 4);
+  });
+
+  // ---- projectiles: cat-flavored ammo ------------------------------------------
+
+  tex('proj-arrow', 14, 6, () => {
+    // yarn dart: needle shaft with a pink yarn-ball tip
+    g.fillStyle(0x6d4c41, 1);
+    g.fillRect(0, 2, 9, 2);
+    g.fillStyle(0xec407a, 1);
+    g.fillCircle(10.5, 3, 2.8);
+    g.lineStyle(1, 0xf8bbd0, 1);
+    g.beginPath();
+    g.arc(10.5, 3, 1.6, 0.4, 3.4);
+    g.strokePath();
+  });
+
+  tex('proj-shell', 10, 10, () => {
+    // fishy shell: the cat-paw cannon's treat for someone else
+    g.fillStyle(0xff8a65, 1);
+    g.fillEllipse(5.5, 5, 8, 5.5);
+    g.fillTriangle(0.5, 2.5, 0.5, 7.5, 3.5, 5);
+    g.fillStyle(0xffffff, 1);
+    g.fillCircle(7.5, 4.2, 1);
+    g.fillStyle(0x1b1b1b, 1);
+    g.fillCircle(7.8, 4.3, 0.5);
+  });
+
+  tex('proj-frost', 10, 10, () => {
+    // snowball
+    g.fillStyle(0xb3e5fc, 1);
+    g.fillCircle(5, 5, 4);
+    g.fillStyle(0xffffff, 1);
+    g.fillCircle(4.4, 4.4, 2.2);
+  });
+
+  tex('proj-bolt', 16, 6, () => {
+    // storm yarn: cyan crackle trail with a glowing yarn-ball tip
+    g.fillStyle(0x26c6da, 1);
+    g.fillRect(0, 2, 9, 2);
+    g.fillStyle(0xffd54f, 1);
+    g.fillCircle(12, 3, 3);
+    g.lineStyle(1, 0xfff176, 1);
+    g.beginPath();
+    g.arc(12, 3, 1.7, 0.5, 3.6);
+    g.strokePath();
+  });
+
+  tex('proj-cluster', 12, 12, () => {
+    // bomblet: a small ball of yarn
+    g.fillStyle(0x4e342e, 1);
+    g.fillCircle(6, 6, 5.5);
+    g.fillStyle(0xff8a65, 1);
+    g.fillCircle(6, 6, 4);
+    g.lineStyle(1.2, 0xffd54f, 1);
+    g.beginPath();
+    g.arc(6, 6, 2.6, 0.3, 3.2);
+    g.strokePath();
+    g.fillStyle(0xffd54f, 1);
+    g.fillCircle(4.6, 4.6, 1.2);
+  });
 }

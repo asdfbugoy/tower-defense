@@ -1,5 +1,6 @@
 import Phaser from 'phaser';
 import { buildTextures } from '../textures';
+import { loadTheme } from '../theme';
 
 export class BootScene extends Phaser.Scene {
   constructor() {
@@ -7,7 +8,7 @@ export class BootScene extends Phaser.Scene {
   }
 
   create(): void {
-    buildTextures(this);
+    buildTextures(this, loadTheme());
     this.scene.start('Menu');
   }
 }

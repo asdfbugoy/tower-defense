@@ -95,6 +95,12 @@ class Sfx {
 
   // ---- public API ----------------------------------------------------------
 
+  /** Cat-theme accent: a two-note meow (rising, then falling slide). */
+  meow(): void {
+    this.tone(480, 0.14, { type: 'sawtooth', vol: 0.09, slide: 340 });
+    this.tone(760, 0.2, { type: 'sawtooth', vol: 0.08, slide: -420, delay: 0.12 });
+  }
+
   click(): void {
     this.tone(660, 0.05, { type: 'triangle', vol: 0.12 });
   }

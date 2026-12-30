@@ -41,6 +41,7 @@ import {
   type SpawnItem,
 } from '../balance';
 import { loadRecords, markEvolutionDiscovered, recordRunEnd } from '../records';
+import { loadTheme } from '../theme';
 import { LAYOUT_EVENT, currentLayout, setLayoutMode } from '../layout';
 import {
   HUD_CMD_EVENT,
@@ -402,6 +403,28 @@ export class GameScene extends Phaser.Scene {
     // board border
     g.lineStyle(3, 0x3e5a3a, 1);
     g.strokeRect(BOARD_X - 2, BOARD_Y - 2, COLS * TILE + 4, ROWS * TILE + 4);
+
+    // cat theme: light paw-print accents scattered across the grass
+    if (loadTheme() === 'cat') {
+      for (let c = 0; c < COLS; c++) {
+        for (let r = 0; r < ROWS; r++) {
+          const key = `${c},${r}`;
+          if (this.pathTiles.has(key)) continue;
+          // deterministic scatter + jitter, same hash family as the pebbles
+          const h = (c * 73856093) ^ (r * 19349663);
+          if (Math.abs(h) % 7 !== 0) continue;
+          const x =
+            BOARD_X + c * TILE + TILE / 2 + ((Math.abs(h >> 3) % 9) - 4);
+          const y =
+            BOARD_Y + r * TILE + TILE / 2 + ((Math.abs(h >> 5) % 9) - 4);
+          g.fillStyle(0x5f8c50, 0.55);
+          g.fillEllipse(x, y + 1.5, 7, 5.5);
+          g.fillCircle(x - 3.2, y - 2.4, 1.5);
+          g.fillCircle(x, y - 3.4, 1.5);
+          g.fillCircle(x + 3.2, y - 2.4, 1.5);
+        }
+      }
+    }
 
     // decorations: bushes and rocks on a few non-path tiles
     const decoSpots: Array<[number, number]> = [

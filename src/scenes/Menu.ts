@@ -4,6 +4,8 @@ import { GAME_H, GAME_W } from '../balance';
 import { LAYOUT_EVENT, currentLayout, type PortraitLayout } from '../layout';
 import { buildHelpOverlay } from '../help';
 import { loadRecords } from '../records';
+import { loadTheme, saveTheme, type ThemeName } from '../theme';
+import { buildTextures } from '../textures';
 import type { GameMode } from '../types';
 
 const FONT = 'Verdana, Geneva, sans-serif';
@@ -13,12 +15,21 @@ const FONT = 'Verdana, Geneva, sans-serif';
 export class MenuScene extends Phaser.Scene {
   /** in-game help ("How to Play") overlay, opened by the menu button */
   private helpBox: Phaser.GameObjects.Container | null = null;
+  /** active visual theme (persisted; picked via the Look toggle) */
+  private theme: ThemeName = 'cat';
+  /** the two Look toggle buttons, restyled on pick */
+  private themeBtns: Array<{
+    name: ThemeName;
+    rect: Phaser.GameObjects.Rectangle;
+    text: Phaser.GameObjects.Text;
+  }> = [];
 
   constructor() {
     super('Menu');
   }
 
   create(): void {
+    this.theme = loadTheme();
     const layout = currentLayout();
     if (layout.mode === 'portrait') {
       this.buildPortrait(layout);
@@ -42,7 +53,78 @@ export class MenuScene extends Phaser.Scene {
     this.events.once(Phaser.Scenes.Events.SHUTDOWN, () => {
       this.game.events.off(LAYOUT_EVENT, this.onLayoutChange, this);
       this.helpBox = null;
+      this.themeBtns = [];
     });
+  }
+
+  /** "Look" theme toggle: Cat (default) or Classic. Picking a theme persists
+   *  it and rebuilds the shared texture keys with that theme's art, so the
+   *  run that follows plays with the new look. */
+  private themeToggle(cx: number, y: number, u: number): void {
+    this.themeBtns = [];
+    const bw = Math.round(128 * u);
+    const bh = Math.round(34 * u);
+    const gap = Math.round(10 * u);
+    const labelW = Math.round(56 * u);
+    const x0 = cx - (labelW + bw * 2 + gap) / 2;
+    this.add
+      .text(x0, y + bh / 2, 'Look', {
+        fontFamily: FONT,
+        fontSize: `${Math.round(13 * u)}px`,
+        color: '#8fa1c0',
+      })
+      .setOrigin(0, 0.5);
+    const defs: Array<{ name: ThemeName; label: string }> = [
+      { name: 'cat', label: 'Cat' },
+      { name: 'classic', label: 'Classic' },
+    ];
+    for (let i = 0; i < defs.length; i++) {
+      const d = defs[i];
+      const bx = x0 + labelW + i * (bw + gap);
+      const rect = this.add
+        .rectangle(bx + bw / 2, y + bh / 2, bw, bh, 0x37474f)
+        .setStrokeStyle(2, 0x0d1321)
+        .setInteractive({ useHandCursor: true });
+      const text = this.add
+        .text(bx + bw / 2, y + bh / 2, d.label, {
+          fontFamily: FONT,
+          fontSize: `${Math.round(14 * u)}px`,
+          fontStyle: 'bold',
+          color: '#ffffff',
+        })
+        .setOrigin(0.5);
+      rect.on('pointerover', () => {
+        if (this.theme !== d.name) rect.setFillStyle(0x455a64);
+      });
+      rect.on('pointerout', () => this.styleThemeBtn(d.name));
+      rect.on('pointerdown', () => {
+        sfx.unlock();
+        if (this.theme === d.name) return;
+        this.theme = d.name;
+        saveTheme(d.name);
+        // rebuild the shared texture keys with the new theme's art
+        buildTextures(this, d.name);
+        this.styleThemeBtns();
+        if (d.name === 'cat') sfx.meow();
+        else sfx.click();
+      });
+      this.themeBtns.push({ name: d.name, rect, text });
+    }
+    this.styleThemeBtns();
+  }
+
+  /** Restyle one Look button: the active theme reads as the picked gold pill. */
+  private styleThemeBtn(name: ThemeName): void {
+    const btn = this.themeBtns.find((b) => b.name === name);
+    if (!btn) return;
+    const active = this.theme === name;
+    btn.rect.setFillStyle(active ? 0xffd54f : 0x37474f);
+    btn.rect.setStrokeStyle(2, active ? 0xfff8e1 : 0x0d1321);
+    btn.text.setColor(active ? '#3e2723' : '#ffffff');
+  }
+
+  private styleThemeBtns(): void {
+    for (const b of this.themeBtns) this.styleThemeBtn(b.name);
   }
 
   /** The "How to Play" overlay, shared with the in-run HUD version. */
@@ -158,6 +240,8 @@ export class MenuScene extends Phaser.Scene {
       'endless',
     );
 
+    this.themeToggle(GAME_W / 2, 510, 1);
+
     this.add
       .text(
         GAME_W / 2,
@@ -220,13 +304,16 @@ export class MenuScene extends Phaser.Scene {
       .setOrigin(0.5);
     this.recordLine(W / 2, titleY + 88 * u, best, u, W - 32 * u);
 
+    // Look toggle row between the records line and the mode cards
+    this.themeToggle(W / 2, titleY + 114 * u, u);
+
     // mode cards stacked vertically, centered in the space above the footer;
     // the How to Play button reserves a row between the cards and the footer
     const cardW = Math.min(W - 48 * u, 420 * u);
     const cardH = (p.compact ? 112 : 132) * u;
     const cardGap = 14 * u;
     const footerY = H - p.insets.bottom - 16 * u;
-    const startY = titleY + 88 * u + 40 * u;
+    const startY = titleY + 114 * u + 38 * u;
     const howH = 46 * u;
     const howBottom = footerY - 22 * u;
     const availH = howBottom - howH - 14 * u - startY;

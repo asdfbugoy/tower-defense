@@ -12,13 +12,34 @@ npm run preview  # serve the production build
 ```
 
 The game is fully self-contained (no backend, no binary assets — all art and
-sound are generated at boot).
+sound are generated at boot, in both visual themes).
+
+## Themes
+
+At the start menu, a **Look** toggle picks the game's visual theme; the choice
+is remembered between runs (stored locally in your browser):
+
+- **Cat** (default): every enemy, tower and projectile is re-skinned as a cat,
+  drawn entirely in code — kittens, zoomies, chonkers, batcats and Overclaw
+  bosses march against yarn-ball launchers, cat-paw cannons, ice-ear crystals
+  and laser-pointer scopes (evolved fusion forms included), while yarn darts,
+  fishy shells and snowballs fly. The grass gets light paw-print accents and
+  the bestiary its own paw-marked corners. Enemy names in the bestiary match
+  the cat look (see **Enemies** below).
+- **Classic**: the original look — green grunts, swift sprites, armored
+  juggernauts, shrieking flyers and warlord bosses, with the original tower
+  and projectile art.
+
+The toggle only swaps the art: both themes define the same texture keys and
+identical gameplay, stats and balance. Shared UI icons (coin, heart, pause,
+ability glyphs, mutant badges) are unchanged in both themes.
 
 ## How to play
 
 - At the start, pick a mode: **Campaign** (survive all 20 waves to win) or
   **Endless** (waves keep coming forever — survive as long as you can and
-  chase your best score).
+  chase your best score), and pick a **Look** theme (Cat or Classic — see
+  [Themes](#themes); the choice persists between runs).
 - Pick a tower from the build panel (or keys `1`-`4`), then click/tap a grass
   tile to place it. Cancel placement by re-tapping the selected card, the
   panel's **Cancel** button, right-click, or `Esc`.
@@ -124,6 +145,9 @@ sound are generated at boot).
 
 ## Enemies
 
-Grunts, fast Sprites, armored Juggernauts, flying Shriekers (cannons can't
-touch them), and Warlord bosses. On mutant waves, any of these can arrive as
-a Swift, Bulwark or Splitter variant.
+Under the default **Cat** theme the bestiary calls them **Kittens** (baseline
+litter), quick **Zoomies**, armored **Chonkers**, flying **Batcats** (cannons
+can't touch them), and **Overclaw** bosses. Under **Classic** they are the
+original Grunts, Sprites, Juggernauts, Shriekers and Warlords. Stats and
+behavior are identical in both themes. On mutant waves, any of these can
+arrive as a Swift, Bulwark or Splitter variant.
